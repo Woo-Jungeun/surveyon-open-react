@@ -16,6 +16,7 @@ export const DEFAULT_HANQ_OPTIONS = {
     open_item_lv3: "0",
     prompt_string: "",
     concurrency: "1",
+    translate_yn: "N",
 };
 
 const FALLBACK_MODEL_OPTIONS = [
@@ -188,6 +189,7 @@ const HanqOptionModal = ({
                             open_item_lv3: String(data.open_item_lv3 ?? DEFAULT_HANQ_OPTIONS.open_item_lv3),
                             prompt_string: String(data.prompt_string ?? DEFAULT_HANQ_OPTIONS.prompt_string),
                             concurrency: String(data.concurrency ?? DEFAULT_HANQ_OPTIONS.concurrency),
+                            translate_yn: String(data.translate_yn ?? DEFAULT_HANQ_OPTIONS.translate_yn) === "Y" ? "Y" : "N",
                             ...(data.apikeyid || defaultApiKeyId
                                 ? { apikeyid: data.apikeyid || defaultApiKeyId }
                                 : {}),
@@ -262,6 +264,7 @@ const HanqOptionModal = ({
             open_item_lv3: String(options.open_item_lv3 ?? "0"),
             prompt_string: String(options.prompt_string ?? ""),
             concurrency: String(options.concurrency || "1"),
+            translate_yn: options.translate_yn === "Y" ? "Y" : "N",
         },
     });
 

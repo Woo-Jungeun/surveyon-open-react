@@ -40,11 +40,27 @@ const formatTime = (sec) => {
     return `${mm}:${ss}`;
 };
 
-const STEP_DEFINITIONS = [
-    { stepNum: 1, action: "analyze", label: "1. 보기분석", desc: "카테고리/보기 생성" },
-    { stepNum: 2, action: "respondent", label: "2. 응답자(전체)", desc: "전체 응답 자동 분류" },
-    { stepNum: 3, action: "empty_etc", label: "3. 응답자(빈셀)", desc: "미분류/기타 재분류" },
-];
+const buildHanqSteps = (enableTranslate) =>
+    enableTranslate
+        ? [
+            { stepNum: 1, action: "translate", label: "1. 번역/교정", desc: "응답 자동 번역·교정" },
+            { stepNum: 2, action: "analyze", label: "2. 보기분석", desc: "카테고리/보기 생성" },
+            { stepNum: 3, action: "respondent", label: "3. 응답자(전체)", desc: "전체 응답 자동 분류" },
+            { stepNum: 4, action: "empty_etc", label: "4. 응답자(빈셀)", desc: "미분류/기타 재분류" },
+        ]
+        : [
+            { stepNum: 1, action: "analyze", label: "1. 보기분석", desc: "카테고리/보기 생성" },
+            { stepNum: 2, action: "respondent", label: "2. 응답자(전체)", desc: "전체 응답 자동 분류" },
+            { stepNum: 3, action: "empty_etc", label: "3. 응답자(빈셀)", desc: "미분류/기타 재분류" },
+        ];
+
+const buildWaitingStatuses = (steps) => {
+    const map = {};
+    steps.forEach((s) => {
+        map[s.stepNum] = "waiting";
+    });
+    return map;
+};
 
 const FALLBACK_MODEL_OPTIONS = [
     { value: "GPT-5.2", text: "GPT-5.2 (권장)" },
@@ -166,7 +182,9 @@ const HanqProgressModal = ({
     const logIdCounterRef = useRef(1);
 
     const isBusy = status === "running" || status === "paused";
-    const totalSteps = targetQuestions.length * 3;
+    const isTranslateEnabled = options.translate_yn === "Y";
+    const activeSteps = buildHanqSteps(isTranslateEnabled);
+    const totalSteps = targetQuestions.length * activeSteps.length;
     const progressPercent =
         totalSteps > 0 ? Math.min(100, Math.round((completedSteps / totalSteps) * 100)) : 0;
 
@@ -339,6 +357,10 @@ const HanqProgressModal = ({
                             concurrency: String(
                                 data.concurrency ?? DEFAULT_HANQ_OPTIONS.concurrency
                             ),
+                            translate_yn:
+                                String(data.translate_yn ?? DEFAULT_HANQ_OPTIONS.translate_yn) === "Y"
+                                    ? "Y"
+                                    : "N",
                             ...(data.apikeyid || defaultApiKeyId
                                 ? { apikeyid: data.apikeyid || defaultApiKeyId }
                                 : {}),
@@ -350,8 +372,10 @@ const HanqProgressModal = ({
                 }
 
                 setOptions(nextOpts);
+                const initSteps = buildHanqSteps(nextOpts.translate_yn === "Y");
+                setStepStatuses(buildWaitingStatuses(initSteps));
                 appendLogLine(
-                    `분석 준비 완료 — 좌측에서 공통 옵션을 확인한 뒤 [한큐분석 시작] 버튼을 눌러주세요. (대상: 총 ${targetQuestions.length}개 문항 / ${totalSteps}단계)`,
+                    `분석 준비 완료 — 좌측에서 공통 옵션을 확인한 뒤 [한큐분석 시작] 버튼을 눌러주세요. (대상: 총 ${targetQuestions.length}개 문항 / ${targetQuestions.length * initSteps.length}단계${nextOpts.translate_yn === "Y" ? " · 번역 포함" : ""})`,
                     "divider"
                 );
             } catch (e) {
@@ -385,32 +409,41 @@ const HanqProgressModal = ({
             };
 
             const stepFlags =
-                actionType === "analyze"
+                actionType === "translate"
                     ? {
-                        classified: "Y",
-                        opencodeCategory: "Y",
+                        classified: "N",
+                        opencodeCategory: "N",
                         response: "N",
                         opencodeResponse: "N",
                         recallResponse: "N",
-                        translateResponse: "N",
+                        translateResponse: "Y",
                     }
-                    : actionType === "respondent"
+                    : actionType === "analyze"
                         ? {
-                            classified: "N",
-                            opencodeCategory: "N",
-                            response: "Y",
-                            opencodeResponse: "Y",
-                            recallResponse: "Y",
-                            translateResponse: "N",
-                        }
-                        : {
-                            classified: "N",
-                            opencodeCategory: "N",
+                            classified: "Y",
+                            opencodeCategory: "Y",
                             response: "N",
                             opencodeResponse: "N",
-                            recallResponse: "Y",
+                            recallResponse: "N",
                             translateResponse: "N",
-                        };
+                        }
+                        : actionType === "respondent"
+                            ? {
+                                classified: "N",
+                                opencodeCategory: "N",
+                                response: "Y",
+                                opencodeResponse: "Y",
+                                recallResponse: "Y",
+                                translateResponse: "N",
+                            }
+                            : {
+                                classified: "N",
+                                opencodeCategory: "N",
+                                response: "N",
+                                opencodeResponse: "N",
+                                recallResponse: "Y",
+                                translateResponse: "N",
+                            };
 
             const questionTitle =
                 question.question_title || question.qnum_text || question.qnum || "";
@@ -670,10 +703,12 @@ const HanqProgressModal = ({
         async (question, qIdx, globalOptions, isPrimaryUIUpdater = true) => {
             if (isStoppedRef.current) return;
 
+            const pipelineSteps = buildHanqSteps(globalOptions?.translate_yn === "Y");
+
             if (isPrimaryUIUpdater) {
                 setCurrentQIndex(qIdx);
                 setCurrentQuestion(question);
-                setStepStatuses({ 1: "waiting", 2: "waiting", 3: "waiting" });
+                setStepStatuses(buildWaitingStatuses(pipelineSteps));
             }
 
             appendLogLine(
@@ -686,7 +721,7 @@ const HanqProgressModal = ({
                 "divider"
             );
 
-            for (const stepDef of STEP_DEFINITIONS) {
+            for (const stepDef of pipelineSteps) {
                 await waitWhilePaused();
                 if (isStoppedRef.current) break;
 
@@ -725,7 +760,7 @@ const HanqProgressModal = ({
                             [stepDef.stepNum]: "failed",
                         }));
                     }
-                    const skippedSteps = 3 - stepDef.stepNum;
+                    const skippedSteps = pipelineSteps.length - stepDef.stepNum;
                     if (skippedSteps > 0) {
                         setCompletedSteps((prev) => prev + skippedSteps);
                     }
@@ -739,7 +774,7 @@ const HanqProgressModal = ({
                 await waitWhilePaused();
             }
         },
-        [targetQuestions.length, runSingleStep, appendLogLine]
+        [targetQuestions.length, runSingleStep, appendLogLine, projectnum]
     );
 
     const buildSavePayload = () => {
@@ -757,6 +792,7 @@ const HanqProgressModal = ({
                 open_item_lv3: currentLv >= 3 ? String(options.open_item_lv3 ?? "0") : "0",
                 prompt_string: String(options.prompt_string ?? ""),
                 concurrency: String(options.concurrency || "1"),
+                translate_yn: options.translate_yn === "Y" ? "Y" : "N",
             },
         };
     };
@@ -825,11 +861,15 @@ const HanqProgressModal = ({
         setStepDurations([]);
         setCurrentQIndex(0);
         setCurrentQuestion(targetQuestions[0] || null);
-        setStepStatuses({ 1: "waiting", 2: "waiting", 3: "waiting" });
+        const currentLv = Number(options.lvcode || 3);
+        const enableTranslate = options.translate_yn === "Y";
+        const runSteps = buildHanqSteps(enableTranslate);
+        const runTotalSteps = targetQuestions.length * runSteps.length;
+
+        setStepStatuses(buildWaitingStatuses(runSteps));
         setLogs([]);
         setShowAdvancedOptions(false);
 
-        const currentLv = Number(options.lvcode || 3);
         const activeOptions = {
             ...options,
             lvcode: String(options.lvcode || "3"),
@@ -841,10 +881,11 @@ const HanqProgressModal = ({
             open_item_lv3: currentLv >= 3 ? String(options.open_item_lv3 ?? "0") : "0",
             prompt_string: String(options.prompt_string ?? ""),
             concurrency: String(options.concurrency || "1"),
+            translate_yn: enableTranslate ? "Y" : "N",
         };
 
         appendLogLine(
-            `한큐분석을 시작합니다. (대상: 총 ${targetQuestions.length}개 문항 / ${totalSteps}단계)`,
+            `한큐분석을 시작합니다. (대상: 총 ${targetQuestions.length}개 문항 / ${runTotalSteps}단계${enableTranslate ? " · 번역 포함" : ""})`,
             "divider"
         );
 
@@ -858,11 +899,11 @@ const HanqProgressModal = ({
         const modeLabel =
             Number(activeOptions.concurrency) === 2 ? "2개 병렬 실행" : "순차 실행";
         appendLogLine(
-            `✔ 분석 옵션 적용 완료 (모델: ${activeOptions.model_select}, 분류: ${activeOptions.lvcode}단계, 언어: ${activeOptions.result_lang}, ${modeLabel})`,
+            `✔ 분석 옵션 적용 완료 (모델: ${activeOptions.model_select}, 분류: ${activeOptions.lvcode}단계, 언어: ${activeOptions.result_lang}, 번역: ${enableTranslate ? "실행" : "안함"}, ${modeLabel})`,
             "success"
         );
 
-        // 2. 문항별 3단계 파이프라인 실행
+        // 2. 문항별 파이프라인 실행 (번역 선택 시 4단계 / 미선택 시 3단계)
         const concurrency = Number(activeOptions.concurrency) === 2 ? 2 : 1;
 
         if (concurrency === 1) {
@@ -895,7 +936,7 @@ const HanqProgressModal = ({
         isRunningPipelineRef.current = false;
         if (!isStoppedRef.current) {
             setStatus("completed");
-            setCompletedSteps(targetQuestions.length * 3);
+            setCompletedSteps(runTotalSteps);
             appendLogLine(
                 `━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━`,
                 "divider"
@@ -1678,6 +1719,122 @@ const HanqProgressModal = ({
                                 </div>
                             </div>
 
+                            {/* 4-2) 응답 번역 선행 여부 (독립 섹션 + 토글 스위치) */}
+                            <div>
+                                <label
+                                    style={{
+                                        display: "block",
+                                        fontSize: "12.5px",
+                                        fontWeight: "700",
+                                        color: "#1e293b",
+                                        marginBottom: "6px",
+                                    }}
+                                >
+                                    번역/교정 실행 여부
+                                </label>
+                                <button
+                                    type="button"
+                                    disabled={isBusy}
+                                    onClick={() => {
+                                        if (isBusy) return;
+                                        const nextChecked = !isTranslateEnabled;
+                                        handleChangeOption("translate_yn", nextChecked ? "Y" : "N");
+                                        if (nextChecked) {
+                                            setShowAdvancedOptions(true);
+                                        }
+                                        if (status === "ready") {
+                                            setStepStatuses(
+                                                buildWaitingStatuses(buildHanqSteps(nextChecked))
+                                            );
+                                        }
+                                    }}
+                                    style={{
+                                        width: "100%",
+                                        display: "flex",
+                                        alignItems: "center",
+                                        justifyContent: "space-between",
+                                        gap: "12px",
+                                        padding: "10px 12px",
+                                        borderRadius: "9px",
+                                        border: isTranslateEnabled
+                                            ? "1.5px solid #ea580c"
+                                            : "1px solid #cbd5e1",
+                                        backgroundColor: isTranslateEnabled
+                                            ? "#fff7ed"
+                                            : "#ffffff",
+                                        cursor: isBusy ? "default" : "pointer",
+                                        textAlign: "left",
+                                        transition: "all 0.15s ease",
+                                    }}
+                                >
+                                    <div style={{ display: "flex", flexDirection: "column", gap: "3px", minWidth: 0 }}>
+                                        <div style={{ display: "flex", alignItems: "center", gap: "6px", flexWrap: "wrap" }}>
+                                            <span
+                                                style={{
+                                                    fontSize: "12.5px",
+                                                    fontWeight: "700",
+                                                    color: isTranslateEnabled ? "#ea580c" : "#1e293b",
+                                                }}
+                                            >
+                                                번역/교정 실행
+                                            </span>
+                                            <span
+                                                style={{
+                                                    fontSize: "10.5px",
+                                                    fontWeight: "700",
+                                                    padding: "1px 6px",
+                                                    borderRadius: "4px",
+                                                    backgroundColor: isTranslateEnabled
+                                                        ? "#ffedd5"
+                                                        : "#e2e8f0",
+                                                    color: isTranslateEnabled ? "#c2410c" : "#475569",
+                                                }}
+                                            >
+                                                번역/교정 → 보기분석 → 응답
+                                            </span>
+                                        </div>
+                                        <span
+                                            style={{
+                                                fontSize: "11.5px",
+                                                color: "#64748b",
+                                                fontWeight: "400",
+                                            }}
+                                        >
+                                            활성화 시 설정된 결과 언어로 응답을 먼저 번역·교정한 뒤 보기·응답자 분석을 진행합니다.
+                                        </span>
+                                    </div>
+
+                                    {/* 커스텀 ON/OFF 토글 스위치 (전역 checkbox CSS 간섭 방지) */}
+                                    <span
+                                        aria-hidden="true"
+                                        style={{
+                                            width: "38px",
+                                            height: "22px",
+                                            borderRadius: "999px",
+                                            backgroundColor: isTranslateEnabled ? "#ea580c" : "#cbd5e1",
+                                            position: "relative",
+                                            flexShrink: 0,
+                                            transition: "background-color 0.18s ease",
+                                            display: "inline-block",
+                                        }}
+                                    >
+                                        <span
+                                            style={{
+                                                position: "absolute",
+                                                top: "3px",
+                                                left: isTranslateEnabled ? "19px" : "3px",
+                                                width: "16px",
+                                                height: "16px",
+                                                borderRadius: "50%",
+                                                backgroundColor: "#ffffff",
+                                                boxShadow: "0 1px 3px rgba(15, 23, 42, 0.25)",
+                                                transition: "left 0.18s ease",
+                                            }}
+                                        />
+                                    </span>
+                                </button>
+                            </div>
+
                             {/* 5) 상세 옵션 설정 (AI 모델 · 결과 언어 · 창의성 아코디언) */}
                             {(() => {
                                 const langShortLabel =
@@ -2180,16 +2337,16 @@ const HanqProgressModal = ({
                                     </span>
                                 </div>
 
-                                {/* 3단계 상태 카드 */}
+                                {/* 단계별 상태 카드 (번역 포함 시 4단계 / 미포함 시 3단계) */}
                                 <div
                                     style={{
                                         display: "grid",
-                                        gridTemplateColumns: "repeat(3, minmax(0, 1fr))",
+                                        gridTemplateColumns: `repeat(${activeSteps.length}, minmax(0, 1fr))`,
                                         gap: "10px",
                                         minWidth: 0,
                                     }}
                                 >
-                                    {STEP_DEFINITIONS.map((step) => {
+                                    {activeSteps.map((step) => {
                                         const st = stepStatuses[step.stepNum] || "waiting";
                                         const isRunning = st === "running";
                                         const isDone = st === "completed";
