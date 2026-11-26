@@ -12,6 +12,7 @@ import React, {
 import { createPortal } from "react-dom";
 import {
     Columns,
+    WrapText,
     ChevronDown,
     ChevronLeft,
     ChevronRight,
@@ -308,6 +309,26 @@ const OptionSettingTab1 = forwardRef((props, ref) => {
 
     // 빠른 상태 필터 칩 ('all' | 'uncoded' | 'unverified')
     const [quickFilter, setQuickFilter] = useState("all");
+
+    // 긴 응답 줄바꿈(개행) 보기 모드 (컬럼 너비 드래그 조절 폭과 그대로 연동)
+    const [isWrapMode, setIsWrapMode] = useState(() => {
+        try {
+            return localStorage.getItem("osa_tab1_wrap_mode") === "1";
+        } catch {
+            return false;
+        }
+    });
+    const handleToggleWrapMode = useCallback(() => {
+        setIsWrapMode((prev) => {
+            const next = !prev;
+            try {
+                localStorage.setItem("osa_tab1_wrap_mode", next ? "1" : "0");
+            } catch {
+                // ignore
+            }
+            return next;
+        });
+    }, []);
 
     // 열 표시 설정 팝오버
     const [colMenuOpen, setColMenuOpen] = useState(false);
@@ -1341,11 +1362,40 @@ const OptionSettingTab1 = forwardRef((props, ref) => {
                     )}
                 </div>
 
-                {/* 우측: 그리드 컬럼 표출 설정 팝오버 */}
-                <div ref={colMenuRef} style={{ position: "relative", marginLeft: "auto" }}>
+                {/* 우측: 줄바꿈(개행) 모드 토글 + 그리드 컬럼 표출 설정 팝오버 */}
+                <div
+                    style={{
+                        display: "inline-flex",
+                        alignItems: "center",
+                        gap: "6px",
+                        marginLeft: "auto",
+                        flexShrink: 0,
+                    }}
+                >
                     <button
                         type="button"
-                        className={`osa-btn ${colMenuOpen ? "active" : ""}`}
+                        className={`osa-btn ${isWrapMode ? "active" : ""}`}
+                        style={{
+                            height: "30px",
+                            padding: "0 10px",
+                            borderRadius: "6px",
+                            borderColor: "#cbd5e1",
+                            color: "#334155",
+                            fontSize: "12.5px",
+                            fontWeight: 500,
+                            gap: "5px",
+                        }}
+                        title="긴 응답 텍스트 줄바꿈(개행) 표시 켜기/끄기 (헤더 컬럼 경계선을 드래그하여 너비 조절 가능)"
+                        onClick={handleToggleWrapMode}
+                    >
+                        <WrapText size={13} />
+                        <span>줄바꿈</span>
+                    </button>
+
+                    <div ref={colMenuRef} style={{ position: "relative" }}>
+                        <button
+                            type="button"
+                            className={`osa-btn ${colMenuOpen ? "active" : ""}`}
                         style={{
                             height: "30px",
                             padding: "0 11px",
@@ -1423,6 +1473,7 @@ const OptionSettingTab1 = forwardRef((props, ref) => {
                             ))}
                         </div>
                     )}
+                    </div>
                 </div>
             </div>
 
@@ -1435,7 +1486,7 @@ const OptionSettingTab1 = forwardRef((props, ref) => {
                 }}
             >
                 <table
-                    className="osa-table osa-drag-selectable"
+                    className={`osa-table osa-drag-selectable ${isWrapMode ? "is-wrap-mode" : ""}`.trim()}
                     style={{ minWidth: `${minTableWidth}px` }}
                 >
                     <thead>
@@ -1753,14 +1804,22 @@ const OptionSettingTab1 = forwardRef((props, ref) => {
                                     >
                                         {visibleCols.answer_origin && (
                                             <td
-                                                title={row.answer_origin || ""}
+                                                className="osa-td-answer"
+                                                title={isWrapMode ? undefined : row.answer_origin || ""}
                                                 style={{ color: "#475569" }}
                                             >
                                                 {row.answer_origin || "—"}
                                             </td>
                                         )}
                                         {visibleCols.answer && (
-                                            <td title={row.answer || row.answer_fin || ""}>
+                                            <td
+                                                className="osa-td-answer"
+                                                title={
+                                                    isWrapMode
+                                                        ? undefined
+                                                        : row.answer || row.answer_fin || ""
+                                                }
+                                            >
                                                 {renderHighlightedClean(row)}
                                             </td>
                                         )}

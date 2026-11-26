@@ -3039,6 +3039,27 @@ body.osa-is-col-resizing * {
     height: 38px;
 }
 
+.osa-table tbody tr td.osa-td-answer span {
+    font-size: inherit !important;
+    line-height: inherit !important;
+}
+
+/* 응답 데이터 줄바꿈(개행) 보기 모드 — 사용자가 드래그한 컬럼 너비에 맞춰 실시간 자동 개행 */
+.osa-table.is-wrap-mode tbody tr td {
+    height: auto;
+    min-height: 38px;
+}
+
+.osa-table.is-wrap-mode tbody tr td.osa-td-answer {
+    white-space: pre-wrap;
+    word-break: break-word;
+    overflow-wrap: anywhere;
+    text-overflow: clip;
+    padding-top: 8px;
+    padding-bottom: 8px;
+    line-height: 1.54;
+}
+
 .osa-table tbody tr:hover td {
     background-color: #fafafa;
 }
