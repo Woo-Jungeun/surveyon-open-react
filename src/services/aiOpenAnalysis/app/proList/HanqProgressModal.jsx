@@ -745,7 +745,7 @@ const HanqProgressModal = ({
 
                 if (ok) {
                     if (question.id) {
-                        checkAnalysisPopup(projectnum || sessionStorage.getItem("projectnum") || "", question.qnum, String(question.id), "1").catch(() => {});
+                        checkAnalysisPopup(projectnum || sessionStorage.getItem("projectnum") || "", question.qnum, String(question.id), "1").catch(() => { });
                     }
                     if (isPrimaryUIUpdater) {
                         setStepStatuses((prev) => ({
@@ -1142,11 +1142,24 @@ const HanqProgressModal = ({
                     box-shadow: 0 1px 4px rgba(249, 115, 22, 0.4);
                     cursor: pointer;
                 }
+                .hanq-log-scroll::-webkit-scrollbar {
+                    width: 6px;
+                }
+                .hanq-log-scroll::-webkit-scrollbar-track {
+                    background: transparent;
+                }
+                .hanq-log-scroll::-webkit-scrollbar-thumb {
+                    background: #cbd5e1;
+                    border-radius: 999px;
+                }
+                .hanq-log-scroll::-webkit-scrollbar-thumb:hover {
+                    background: #94a3b8;
+                }
             `}</style>
             <div
                 className="cmn_popup"
                 style={{
-                    width: "1140px",
+                    width: "1220px",
                     maxWidth: "95vw",
                     maxHeight: "94vh",
                     position: "relative",
@@ -1220,17 +1233,34 @@ const HanqProgressModal = ({
                                 />
                                 {badge.label}
                             </span>
+                            <span
+                                style={{
+                                    display: "inline-flex",
+                                    alignItems: "center",
+                                    padding: "2px 9px",
+                                    borderRadius: "999px",
+                                    fontSize: "11.5px",
+                                    fontWeight: "600",
+                                    backgroundColor: "#f1f5f9",
+                                    color: "#475569",
+                                    border: "1px solid #e2e8f0",
+                                }}
+                            >
+                                대상 {targetQuestions.length}개 문항
+                            </span>
                         </h3>
                         <p
                             style={{
+                                margin: "5px 0 0 0",
                                 fontSize: "12px",
                                 color: "#64748b",
-                                margin: "4px 0 0 0",
                                 fontWeight: "400",
-                                lineHeight: "1.3",
+                                lineHeight: "1.4",
+                                letterSpacing: "-0.2px",
                             }}
                         >
-                            좌측에서 모든 [분석] 문항에 공통 적용될 옵션을 설정·실행하고, 우측에서 실시간 진행 현황을 확인합니다.
+                            문항 목록에서 관리 상태가{" "}
+                            <span style={{ color: "#ea580c", fontWeight: "600" }}>[분석]</span>으로 설정된 문항만 일괄 실행됩니다. ([제외] 문항 제외 · 체크박스 선택과 무관)
                         </p>
                     </div>
 
@@ -1258,7 +1288,7 @@ const HanqProgressModal = ({
                         overflowX: "hidden",
                         padding: 0,
                         display: "grid",
-                        gridTemplateColumns: "440px minmax(0, 1fr)",
+                        gridTemplateColumns: "425px minmax(0, 1fr)",
                         backgroundColor: "#ffffff",
                         boxSizing: "border-box",
                     }}
@@ -2156,6 +2186,8 @@ const HanqProgressModal = ({
                     >
                         <div
                             style={{
+                                flex: 1,
+                                minHeight: 0,
                                 display: "flex",
                                 flexDirection: "column",
                                 gap: "14px",
@@ -2342,7 +2374,7 @@ const HanqProgressModal = ({
                                     style={{
                                         display: "grid",
                                         gridTemplateColumns: `repeat(${activeSteps.length}, minmax(0, 1fr))`,
-                                        gap: "10px",
+                                        gap: activeSteps.length >= 4 ? "8px" : "10px",
                                         minWidth: 0,
                                     }}
                                 >
@@ -2351,6 +2383,7 @@ const HanqProgressModal = ({
                                         const isRunning = st === "running";
                                         const isDone = st === "completed";
                                         const isFailed = st === "failed";
+                                        const isFourStep = activeSteps.length >= 4;
 
                                         let borderColor = "#e2e8f0";
                                         let bgColor = "#ffffff";
@@ -2360,6 +2393,8 @@ const HanqProgressModal = ({
                                                     fontSize: "11.5px",
                                                     color: "#94a3b8",
                                                     fontWeight: "600",
+                                                    whiteSpace: "nowrap",
+                                                    flexShrink: 0,
                                                 }}
                                             >
                                                 대기
@@ -2374,13 +2409,15 @@ const HanqProgressModal = ({
                                                     style={{
                                                         display: "inline-flex",
                                                         alignItems: "center",
-                                                        gap: "4px",
+                                                        gap: "3px",
                                                         fontSize: "11.5px",
                                                         color: "#ea580c",
                                                         fontWeight: "700",
+                                                        whiteSpace: "nowrap",
+                                                        flexShrink: 0,
                                                     }}
                                                 >
-                                                    <Loader2 size={13} className="hanq-spin" />
+                                                    <Loader2 size={12} className="hanq-spin" style={{ flexShrink: 0 }} />
                                                     진행중
                                                 </span>
                                             );
@@ -2392,13 +2429,15 @@ const HanqProgressModal = ({
                                                     style={{
                                                         display: "inline-flex",
                                                         alignItems: "center",
-                                                        gap: "3px",
-                                                        fontSize: "12px",
+                                                        gap: "2px",
+                                                        fontSize: "11.5px",
                                                         color: "#16a34a",
                                                         fontWeight: "800",
+                                                        whiteSpace: "nowrap",
+                                                        flexShrink: 0,
                                                     }}
                                                 >
-                                                    <Check size={14} strokeWidth={2.5} />
+                                                    <Check size={13} strokeWidth={2.5} style={{ flexShrink: 0 }} />
                                                     완료
                                                 </span>
                                             );
@@ -2411,9 +2450,11 @@ const HanqProgressModal = ({
                                                         display: "inline-flex",
                                                         alignItems: "center",
                                                         gap: "3px",
-                                                        fontSize: "12px",
+                                                        fontSize: "11.5px",
                                                         color: "#dc2626",
                                                         fontWeight: "800",
+                                                        whiteSpace: "nowrap",
+                                                        flexShrink: 0,
                                                     }}
                                                 >
                                                     ✕ 실패
@@ -2428,10 +2469,11 @@ const HanqProgressModal = ({
                                                     border: `1.5px solid ${borderColor}`,
                                                     backgroundColor: bgColor,
                                                     borderRadius: "10px",
-                                                    padding: "10px 12px",
+                                                    padding: isFourStep ? "10px 10px" : "10px 12px",
                                                     display: "flex",
                                                     flexDirection: "column",
                                                     gap: "4px",
+                                                    minWidth: 0,
                                                     transition: "all 0.2s ease",
                                                 }}
                                             >
@@ -2440,13 +2482,17 @@ const HanqProgressModal = ({
                                                         display: "flex",
                                                         alignItems: "center",
                                                         justifyContent: "space-between",
+                                                        gap: "4px",
+                                                        minWidth: 0,
                                                     }}
                                                 >
                                                     <span
                                                         style={{
-                                                            fontSize: "13px",
+                                                            fontSize: isFourStep ? "12.5px" : "13px",
                                                             fontWeight: "700",
                                                             color: "#0f172a",
+                                                            whiteSpace: "nowrap",
+                                                            letterSpacing: "-0.3px",
                                                         }}
                                                     >
                                                         {step.label}
@@ -2457,6 +2503,8 @@ const HanqProgressModal = ({
                                                     style={{
                                                         fontSize: "11.5px",
                                                         color: "#64748b",
+                                                        whiteSpace: "nowrap",
+                                                        letterSpacing: "-0.2px",
                                                     }}
                                                 >
                                                     {step.desc}
@@ -2470,6 +2518,8 @@ const HanqProgressModal = ({
                             {/* 실시간 분석 진행 로그 콘솔 */}
                             <div
                                 style={{
+                                    flex: 1,
+                                    minHeight: "260px",
                                     display: "flex",
                                     flexDirection: "column",
                                     borderRadius: "10px",
@@ -2489,6 +2539,7 @@ const HanqProgressModal = ({
                                         alignItems: "center",
                                         justifyContent: "space-between",
                                         borderBottom: "1px solid #334155",
+                                        flexShrink: 0,
                                     }}
                                 >
                                     <div
@@ -2539,57 +2590,67 @@ const HanqProgressModal = ({
                                 </div>
 
                                 <div
-                                    ref={consoleEndRef}
                                     style={{
-                                        height: "240px",
-                                        padding: "12px 14px",
-                                        overflowY: "auto",
-                                        overflowX: "hidden",
-                                        fontFamily: "'Consolas', 'Monaco', 'Courier New', monospace",
-                                        fontSize: "12px",
-                                        lineHeight: "1.6",
-                                        color: "#e2e8f0",
-                                        minWidth: 0,
+                                        flex: 1,
+                                        minHeight: 0,
+                                        position: "relative",
                                         width: "100%",
-                                        boxSizing: "border-box",
                                     }}
                                 >
-                                    {logs.length === 0 ? (
-                                        <div style={{ color: "#64748b" }}>
-                                            분석 대기 중...
-                                        </div>
-                                    ) : (
-                                        logs.map((item) => {
-                                            let lineColor = "#e2e8f0";
-                                            if (item.type === "error") lineColor = "#f87171";
-                                            else if (item.type === "success") lineColor = "#4ade80";
-                                            else if (item.type === "divider") lineColor = "#38bdf8";
+                                    <div
+                                        ref={consoleEndRef}
+                                        style={{
+                                            position: "absolute",
+                                            inset: 0,
+                                            padding: "12px 14px",
+                                            overflowY: "auto",
+                                            overflowX: "hidden",
+                                            fontFamily: "'Consolas', 'Monaco', 'Courier New', monospace",
+                                            fontSize: "12px",
+                                            lineHeight: "1.6",
+                                            color: "#e2e8f0",
+                                            minWidth: 0,
+                                            width: "100%",
+                                            boxSizing: "border-box",
+                                        }}
+                                    >
+                                        {logs.length === 0 ? (
+                                            <div style={{ color: "#64748b" }}>
+                                                분석 대기 중...
+                                            </div>
+                                        ) : (
+                                            logs.map((item) => {
+                                                let lineColor = "#e2e8f0";
+                                                if (item.type === "error") lineColor = "#f87171";
+                                                else if (item.type === "success") lineColor = "#4ade80";
+                                                else if (item.type === "divider") lineColor = "#38bdf8";
 
-                                            const isSeparatorLine = /^[━─=\-]{5,}$/.test(
-                                                (item.text || "").trim()
-                                            );
+                                                const isSeparatorLine = /^[━─=\-]{5,}$/.test(
+                                                    (item.text || "").trim()
+                                                );
 
-                                            return (
-                                                <div
-                                                    key={item.id}
-                                                    style={{
-                                                        color: lineColor,
-                                                        whiteSpace: isSeparatorLine
-                                                            ? "nowrap"
-                                                            : "pre-wrap",
-                                                        overflow: isSeparatorLine
-                                                            ? "hidden"
-                                                            : "visible",
-                                                        maxWidth: "100%",
-                                                        wordBreak: "break-all",
-                                                        overflowWrap: "anywhere",
-                                                    }}
-                                                >
-                                                    {item.text}
-                                                </div>
-                                            );
-                                        })
-                                    )}
+                                                return (
+                                                    <div
+                                                        key={item.id}
+                                                        style={{
+                                                            color: lineColor,
+                                                            whiteSpace: isSeparatorLine
+                                                                ? "nowrap"
+                                                                : "pre-wrap",
+                                                            overflow: isSeparatorLine
+                                                                ? "hidden"
+                                                                : "visible",
+                                                            maxWidth: "100%",
+                                                            wordBreak: "break-all",
+                                                            overflowWrap: "anywhere",
+                                                        }}
+                                                    >
+                                                        {item.text}
+                                                    </div>
+                                                );
+                                            })
+                                        )}
+                                    </div>
                                 </div>
                             </div>
                         </div>
