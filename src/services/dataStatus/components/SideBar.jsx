@@ -4,6 +4,7 @@ import { Popup } from '@progress/kendo-react-popup';
 import './SideBar.css';
 
 export const PAGE_SIZE_OPTIONS = [
+    { text: '10개', value: 10 },
     { text: '20개', value: 20 },
     { text: '50개', value: 50 },
     { text: '100개', value: 100 }
@@ -28,7 +29,7 @@ export const PageSizeSelector = ({ value, onSelect }) => {
         return () => document.removeEventListener('mousedown', handleOutside, true);
     }, [open]);
 
-    const currentOpt = PAGE_SIZE_OPTIONS.find(o => o.value === value) || PAGE_SIZE_OPTIONS[0];
+    const currentOpt = PAGE_SIZE_OPTIONS.find(o => o.value === value) || PAGE_SIZE_OPTIONS[1];
 
     return (
         <>

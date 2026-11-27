@@ -207,7 +207,7 @@ const AdditionalAnalysisPage = () => {
     const [tableCurrentPage, setTableCurrentPage] = useState(1);
     const [tablePageSize, setTablePageSize] = useState(() => {
         const saved = Number(sessionStorage.getItem('srt_additional_page_size'));
-        return [20, 50, 100].includes(saved) ? saved : 20;
+        return [10, 20, 50, 100].includes(saved) ? saved : 20;
     });
     const [variableSearchTerm, setVariableSearchTerm] = useState('');
     const [selectedWeight, setSelectedWeight] = useState("없음");
@@ -1534,7 +1534,7 @@ const AdditionalAnalysisPage = () => {
 
     const handleTablePageSizeChange = useCallback((newSize) => {
         const parsed = Number(newSize);
-        if (![20, 50, 100].includes(parsed) || parsed === tablePageSize) return;
+        if (![10, 20, 50, 100].includes(parsed) || parsed === tablePageSize) return;
         sessionStorage.setItem('srt_additional_page_size', String(parsed));
         setTablePageSize(parsed);
         setTableCurrentPage(1);

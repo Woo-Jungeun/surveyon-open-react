@@ -2019,7 +2019,7 @@ const CrossAnalysisPage = forwardRef(({ onUnsavedChange }, ref) => {
     const [totalTables, setTotalTables] = useState(0);
     const [pageSize, setPageSize] = useState(() => {
         const saved = Number(sessionStorage.getItem('srt_crosstab_page_size'));
-        return [20, 50, 100].includes(saved) ? saved : 20;
+        return [10, 20, 50, 100].includes(saved) ? saved : 20;
     });
     const pageSizeRef = useRef(pageSize);
     useEffect(() => {
@@ -2722,7 +2722,7 @@ const CrossAnalysisPage = forwardRef(({ onUnsavedChange }, ref) => {
     }, [selectedBanner, currentPage, filterExpression]);
     const handlePageSizeChange = useCallback((rawVal) => {
         const nextSize = Number(typeof rawVal === 'number' ? rawVal : (rawVal?.value?.value ?? rawVal?.target?.value ?? 20));
-        if (![20, 50, 100].includes(nextSize) || nextSize === pageSizeRef.current) return;
+        if (![10, 20, 50, 100].includes(nextSize) || nextSize === pageSizeRef.current) return;
         pageSizeRef.current = nextSize;
         setPageSize(nextSize);
         sessionStorage.setItem('srt_crosstab_page_size', String(nextSize));
