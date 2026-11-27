@@ -101,10 +101,10 @@ const toRechartsData = (resultjson, activeDataType) => {
     const labels = resultjson.labels || [];
     const seriesList = resultjson.series || [];
 
-    // Series represent the stubs (rows)
-    const series = labels.map(lbl => {
+    // Series represent the stubs (rows) - use unique indexed field keys so multi-section stubs never collide
+    const series = labels.map((lbl, idx) => {
         return {
-            field: String(lbl.key),
+            field: `s_${idx}_${String(lbl.key ?? idx)}`,
             name: lbl.label || lbl.key
         };
     });
@@ -122,9 +122,16 @@ const toRechartsData = (resultjson, activeDataType) => {
             rawSeries: s
         };
 
-        labels.forEach(lbl => {
+        labels.forEach((lbl, idx) => {
+            const fieldKey = `s_${idx}_${String(lbl.key ?? idx)}`;
             const valArr = activeDataType === 'percent' ? s.percent : s.count;
-            item[String(lbl.key)] = valArr ? valArr[lbl.key] ?? valArr[labels.indexOf(lbl)] : null;
+            if (Array.isArray(valArr)) {
+                item[fieldKey] = valArr[idx] ?? null;
+            } else if (valArr && typeof valArr === 'object') {
+                item[fieldKey] = valArr[lbl.key] ?? valArr[idx] ?? null;
+            } else {
+                item[fieldKey] = null;
+            }
         });
 
         return item;
@@ -1578,7 +1585,7 @@ const BannerBlock = React.memo(({ banner, index, isLast, showN, showPct, decimal
                                     )}
                                     {(rawChartData ? apiChartData.length > 0 : (columns.length > 0 || rows.length > 0)) ? (
                                         <KendoChart
-                                            key={`${banner.id}-${chartMode}-${paletteId}-${rawChartData ? 'api' : 'local'}`}
+                                            key={`${banner.id}-${chartMode}-${paletteId}-${chartDataType}-${usePercentFields ? decimalPct : decimalN}-${rawChartData ? 'api' : 'local'}`}
                                             data={rawChartData ? apiChartData : chartData}
                                             seriesNames={rawChartData ? apiChartSeries : chartSeries}
                                             initialType={chartMode}
@@ -1592,6 +1599,7 @@ const BannerBlock = React.memo(({ banner, index, isLast, showN, showPct, decimal
                                             showLabels={showChartValues}
                                             decimals={usePercentFields ? decimalPct : decimalN}
                                             allowAggregate={true}
+                                            excludeZeroValues={true}
                                         />
                                     ) : (
                                         !isChartLoading && (

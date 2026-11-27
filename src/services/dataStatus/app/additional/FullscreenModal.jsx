@@ -10,9 +10,9 @@ const toRechartsData = (resultjson, activeDataType) => {
     const labels = resultjson.labels || [];
     const seriesList = resultjson.series || [];
 
-    const series = labels.map(lbl => {
+    const series = labels.map((lbl, idx) => {
         return {
-            field: String(lbl.key),
+            field: `s_${idx}_${String(lbl.key ?? idx)}`,
             name: lbl.label || lbl.key
         };
     });
@@ -29,9 +29,16 @@ const toRechartsData = (resultjson, activeDataType) => {
             rawSeries: s
         };
 
-        labels.forEach(lbl => {
+        labels.forEach((lbl, idx) => {
+            const fieldKey = `s_${idx}_${String(lbl.key ?? idx)}`;
             const valArr = activeDataType === 'percent' ? s.percent : s.count;
-            item[String(lbl.key)] = valArr ? valArr[lbl.key] ?? valArr[labels.indexOf(lbl)] : null;
+            if (Array.isArray(valArr)) {
+                item[fieldKey] = valArr[idx] ?? null;
+            } else if (valArr && typeof valArr === 'object') {
+                item[fieldKey] = valArr[lbl.key] ?? valArr[idx] ?? null;
+            } else {
+                item[fieldKey] = null;
+            }
         });
 
         return item;
@@ -105,7 +112,7 @@ const FullscreenModal = ({
         }
 
         // Use localChartDataType if provided, otherwise default to legacy behavior
-        const usePercent = localChartDataType 
+        const usePercent = localChartDataType
             ? localChartDataType === 'percentage'
             : (localChartMode === 'donut' || localChartMode === 'funnel');
 
@@ -340,7 +347,7 @@ const FullscreenModal = ({
             console.error('Download error:', error);
         }
     };
-    
+
 
     const getTitle = () => {
         switch (type) {
@@ -394,7 +401,7 @@ const FullscreenModal = ({
 
     const effectivePolicy = displayPolicy || { show_n: true, show_percent: true, n_digits: 0, percent_digits: 1 };
     const uiSettings = renderSettings || {};
-    
+
     const gridBorder = `${uiSettings?.theme_grid_width || '1px'} ${uiSettings?.theme_grid_style || 'solid'} ${uiSettings?.theme_grid_color || '#e2e8f0'}`;
     const sectionBorder = `${uiSettings?.theme_section_separator_width || '2px'} ${uiSettings?.theme_section_separator_style || 'dashed'} ${uiSettings?.theme_section_separator_color || '#000'}`;
     const headerGroups = useMemo(() => {
@@ -579,7 +586,7 @@ const FullscreenModal = ({
                                     )}
                                 </div>
                                 <div className="toolbar-divider"></div>
-                                
+
                                 <button
                                     onClick={() => setShowLegend(!showLegend)}
                                     style={{
@@ -596,7 +603,7 @@ const FullscreenModal = ({
                                 </button>
 
                                 <div className="toolbar-divider"></div>
-                                
+
                                 {availableChartGroups.length > 0 && (
                                     <div style={{ position: 'relative' }} ref={filterMenuRef}>
                                         <button
@@ -869,7 +876,7 @@ const FullscreenModal = ({
                     {type === 'table' && resultData && (
                         <div className="fullscreen-table-wrapper" style={{ width: '100%', maxHeight: '750px', overflowX: 'auto', overflowY: 'auto', margin: 0, padding: 0, boxSizing: 'border-box' }}>
 
-              <style>{`
+                            <style>{`
                   .fullscreen-table-wrapper .cross-table {
                       border-top: ${uiSettings?.theme_table_outer_top_width || '0px'} ${uiSettings?.theme_table_outer_top_style || 'none'} ${uiSettings?.theme_table_outer_top_color || 'transparent'} !important;
                       border-bottom: ${uiSettings?.theme_table_outer_bottom_width || '0px'} ${uiSettings?.theme_table_outer_bottom_style || 'none'} ${uiSettings?.theme_table_outer_bottom_color || 'transparent'} !important;
@@ -899,228 +906,228 @@ const FullscreenModal = ({
                                 <div dangerouslySetInnerHTML={{ __html: resultData.html }} />
                             ) : (
                                 <table className="cross-table fullscreen-table" style={{ width: "max-content", tableLayout: "fixed", margin: 0 }}>
-                                <thead>
-                                    {(() => {
-                                        const headerRows = [];
-                                        const totalRows = (hasVarLabel ? 1 : 0) + (headerGroups.showRow2 ? 1 : 0) + (headerGroups.showRow3 ? 1 : 0) + 1;
+                                    <thead>
+                                        {(() => {
+                                            const headerRows = [];
+                                            const totalRows = (hasVarLabel ? 1 : 0) + (headerGroups.showRow2 ? 1 : 0) + (headerGroups.showRow3 ? 1 : 0) + 1;
 
-                                        if (hasVarLabel) {
-                                            headerRows.push(
-                                                <tr key="var-label-row">
-                                                    <th
-                                                        rowSpan={totalRows}
-                                                        colSpan={hasRowLabel2 ? 2 : 1}
-                                                        className="sticky-col sticky-l0"
-                                                        style={{
-                                                            background: uiSettings?.theme_primary || '#f8fafc',
-                                                            fontWeight: '700',
-                                                            color: uiSettings?.theme_primary_fg || 'var(--srt-primary-900)',
-                                                            fontSize: '11px',
-                                                            textAlign: 'center',
-                                                            verticalAlign: 'middle'
-                                                        }}
-                                                    >
-                                                        문항
-                                                    </th>
-                                                    {headerGroups.row1.map((group, i) => (
-                                                        <th key={i}
-                                                            colSpan={group.count}
-                                                            rowSpan={group.rowSpan}
+                                            if (hasVarLabel) {
+                                                headerRows.push(
+                                                    <tr key="var-label-row">
+                                                        <th
+                                                            rowSpan={totalRows}
+                                                            colSpan={hasRowLabel2 ? 2 : 1}
+                                                            className="sticky-col sticky-l0"
                                                             style={{
                                                                 background: uiSettings?.theme_primary || '#f8fafc',
+                                                                fontWeight: '700',
                                                                 color: uiSettings?.theme_primary_fg || 'var(--srt-primary-900)',
                                                                 fontSize: '11px',
                                                                 textAlign: 'center',
-                                                                padding: '4px 12px',
-                                                                borderLeft: i > 0 ? gridBorder : 'none',
-                                                                whiteSpace: 'normal',
-                                                                wordBreak: 'break-all',
                                                                 verticalAlign: 'middle'
                                                             }}
                                                         >
-                                                            {group.label}
+                                                            문항
+                                                        </th>
+                                                        {headerGroups.row1.map((group, i) => (
+                                                            <th key={i}
+                                                                colSpan={group.count}
+                                                                rowSpan={group.rowSpan}
+                                                                style={{
+                                                                    background: uiSettings?.theme_primary || '#f8fafc',
+                                                                    color: uiSettings?.theme_primary_fg || 'var(--srt-primary-900)',
+                                                                    fontSize: '11px',
+                                                                    textAlign: 'center',
+                                                                    padding: '4px 12px',
+                                                                    borderLeft: i > 0 ? gridBorder : 'none',
+                                                                    whiteSpace: 'normal',
+                                                                    wordBreak: 'break-all',
+                                                                    verticalAlign: 'middle'
+                                                                }}
+                                                            >
+                                                                {group.label}
+                                                            </th>
+                                                        ))}
+                                                    </tr>
+                                                );
+                                            }
+
+                                            if (headerGroups.showRow3) {
+                                                headerRows.push(
+                                                    <tr key="col-label3-row">
+                                                        {!hasVarLabel && (
+                                                            <th
+                                                                rowSpan={totalRows}
+                                                                colSpan={hasRowLabel2 ? 2 : 1}
+                                                                className="sticky-col sticky-l0"
+                                                                style={{
+                                                                    background: uiSettings?.theme_primary || '#f8fafc',
+                                                                    fontWeight: '700',
+                                                                    color: uiSettings?.theme_primary_fg || 'var(--srt-primary-900)',
+                                                                    fontSize: '11px',
+                                                                    textAlign: 'center',
+                                                                    verticalAlign: 'middle'
+                                                                }}
+                                                            >
+                                                                문항
+                                                            </th>
+                                                        )}
+                                                        {headerGroups.row3.map((group, i) => {
+                                                            const isSpanned = headerGroups.row1.some(g1 => g1.rowSpan >= 2 && g1.startIndex <= group.startIndex && (g1.startIndex + g1.count) >= (group.startIndex + group.count));
+                                                            if (isSpanned) return null;
+
+                                                            return (
+                                                                <th key={i} colSpan={group.count} rowSpan={group.rowSpan} style={{ background: uiSettings?.theme_primary || '#f0f9ff', color: uiSettings?.theme_primary_fg || 'var(--srt-primary-900)', fontWeight: '700', fontSize: '11px', borderLeft: i > 0 ? gridBorder : 'none' }}>
+                                                                    {group.label}
+                                                                </th>
+                                                            );
+                                                        })}
+                                                    </tr>
+                                                );
+                                            }
+
+                                            if (headerGroups.showRow2) {
+                                                headerRows.push(
+                                                    <tr key="col-label2-row">
+                                                        {(!hasVarLabel && !headerGroups.showRow3) && (
+                                                            <th
+                                                                rowSpan={totalRows}
+                                                                colSpan={hasRowLabel2 ? 2 : 1}
+                                                                className="sticky-col sticky-l0"
+                                                                style={{
+                                                                    background: uiSettings?.theme_primary || '#f8fafc',
+                                                                    fontWeight: '700',
+                                                                    color: uiSettings?.theme_primary_fg || 'var(--srt-primary-900)',
+                                                                    fontSize: '11px',
+                                                                    textAlign: 'center',
+                                                                    verticalAlign: 'middle'
+                                                                }}
+                                                            >
+                                                                문항
+                                                            </th>
+                                                        )}
+                                                        {headerGroups.row2.map((group, i) => {
+                                                            // Check if spanning from row1 (rowSpan >= 3) OR row3 (rowSpan >= 2)
+                                                            const coveredByRow1 = headerGroups.row1.some(g1 => g1.rowSpan >= 3 && g1.startIndex <= group.startIndex && (g1.startIndex + g1.count) >= (group.startIndex + group.count));
+                                                            const coveredByRow3 = headerGroups.row3.some(g3 => g3.rowSpan >= 2 && g3.startIndex <= group.startIndex && (g3.startIndex + g3.count) >= (group.startIndex + group.count));
+                                                            if (coveredByRow1 || coveredByRow3) return null;
+
+                                                            return (
+                                                                <th key={i} colSpan={group.count} style={{ background: uiSettings?.theme_primary || '#f8fafc', color: uiSettings?.theme_primary_fg || 'var(--srt-primary-900)', fontWeight: '700', fontSize: '11px', borderLeft: i > 0 ? gridBorder : 'none' }}>
+                                                                    {group.label}
+                                                                </th>
+                                                            );
+                                                        })}
+                                                    </tr>
+                                                );
+                                            }
+
+                                            // 마지막 라벨 행
+                                            headerRows.push(
+                                                <tr key="label-row">
+                                                    {(!hasVarLabel && !headerGroups.showRow2 && !headerGroups.showRow3) && (
+                                                        <th
+                                                            rowSpan={totalRows}
+                                                            colSpan={hasRowLabel2 ? 2 : 1}
+                                                            className="sticky-col sticky-l0"
+                                                            style={{
+                                                                background: uiSettings?.theme_primary || '#f8fafc',
+                                                                fontWeight: '700',
+                                                                color: uiSettings?.theme_primary_fg || 'var(--srt-primary-900)',
+                                                                fontSize: '11px',
+                                                                textAlign: 'center',
+                                                                verticalAlign: 'middle'
+                                                            }}
+                                                        >
+                                                            문항
+                                                        </th>
+                                                    )}
+                                                    {resultData.columns.map((col, i) => (
+                                                        <th key={i} style={{ minWidth: '80px', background: uiSettings?.theme_primary || '#f8fafc', color: uiSettings?.theme_primary_fg || '#64748b', fontSize: '11px', fontWeight: '500', borderLeft: i > 0 ? gridBorder : 'none' }}>
+                                                            {col?.label ?? col}
                                                         </th>
                                                     ))}
                                                 </tr>
                                             );
-                                        }
 
-                                        if (headerGroups.showRow3) {
-                                            headerRows.push(
-                                                <tr key="col-label3-row">
-                                                    {!hasVarLabel && (
-                                                        <th
-                                                            rowSpan={totalRows}
-                                                            colSpan={hasRowLabel2 ? 2 : 1}
-                                                            className="sticky-col sticky-l0"
+                                            return headerRows;
+                                        })()}
+                                    </thead>
+                                    <tbody>
+                                        {resultData.rows.map((row, i) => {
+                                            const isSingleVal = row.type === 'stat' || row.stat_type;
+                                            const isHideAll = row.hide === 'all' || row.hide === 'all ';
+                                            const isHideN = row.hide === 'n' || isHideAll || effectivePolicy?.show_n === false;
+                                            const isHideP = row.hide === 'p' || isHideAll || effectivePolicy?.show_percent === false;
+                                            const labelColor = row.color || 'inherit';
+
+                                            let rN = effectivePolicy?.n_digits ?? 0;
+                                            let rP = effectivePolicy?.percent_digits ?? 1;
+                                            if (row.round !== undefined && row.round !== null && row.round !== '') {
+                                                rN = Number(row.round);
+                                                rP = Number(row.round);
+                                            }
+
+                                            const formatN = (val) => val === null || val === undefined || val === '' ? '-' : Number(val).toLocaleString(undefined, { minimumFractionDigits: rN, maximumFractionDigits: rN });
+                                            const formatP = (val) => val === null || val === undefined || val === '' ? '-' : Number(val).toLocaleString(undefined, { minimumFractionDigits: rP, maximumFractionDigits: rP });
+
+                                            const isBaseRow = String(row.row_role ?? "").toLowerCase() === "base" || String(row.label ?? "").toLowerCase() === "base" || row.is_base;
+                                            const isSectionAgg = ['top', 'bottom', 'mean', 'std'].some(role => String(row.row_role ?? row.stat_type ?? "").toLowerCase().includes(role));
+                                            const topBorderAttr = isBaseRow ? 'none' : (isSectionAgg ? sectionBorder : gridBorder);
+
+                                            return (
+                                                <tr key={i}>
+                                                    {hasRowLabel2 && (
+                                                        <td
+                                                            className="label-cell row-group-label sticky-col sticky-l0"
                                                             style={{
+                                                                display: (i === 0 || (resultData.rows[i - 1].label2 || resultData.rows[i - 1].var_label) !== (row.label2 || row.var_label)) ? 'table-cell' : 'none',
+                                                                verticalAlign: 'middle',
                                                                 background: uiSettings?.theme_primary || '#f8fafc',
-                                                                fontWeight: '700',
                                                                 color: uiSettings?.theme_primary_fg || 'var(--srt-primary-900)',
                                                                 fontSize: '11px',
-                                                                textAlign: 'center',
-                                                                verticalAlign: 'middle'
-                                                            }}
-                                                        >
-                                                            문항
-                                                        </th>
-                                                    )}
-                                                    {headerGroups.row3.map((group, i) => {
-                                                        const isSpanned = headerGroups.row1.some(g1 => g1.rowSpan >= 2 && g1.startIndex <= group.startIndex && (g1.startIndex + g1.count) >= (group.startIndex + group.count));
-                                                        if (isSpanned) return null;
-
-                                                        return (
-                                                            <th key={i} colSpan={group.count} rowSpan={group.rowSpan} style={{ background: uiSettings?.theme_primary || '#f0f9ff',  color: uiSettings?.theme_primary_fg || 'var(--srt-primary-900)', fontWeight: '700', fontSize: '11px', borderLeft: i > 0 ? gridBorder : 'none' }}>
-                                                                {group.label}
-                                                            </th>
-                                                        );
-                                                    })}
-                                                </tr>
-                                            );
-                                        }
-
-                                        if (headerGroups.showRow2) {
-                                            headerRows.push(
-                                                <tr key="col-label2-row">
-                                                    {(!hasVarLabel && !headerGroups.showRow3) && (
-                                                        <th
-                                                            rowSpan={totalRows}
-                                                            colSpan={hasRowLabel2 ? 2 : 1}
-                                                            className="sticky-col sticky-l0"
-                                                            style={{
-                                                                background: uiSettings?.theme_primary || '#f8fafc',
                                                                 fontWeight: '700',
-                                                                color: uiSettings?.theme_primary_fg || 'var(--srt-primary-900)',
-                                                                fontSize: '11px',
                                                                 textAlign: 'center',
-                                                                verticalAlign: 'middle'
+                                                                borderTop: topBorderAttr,
+                                                                whiteSpace: 'normal',
+                                                                wordBreak: 'break-all'
                                                             }}
+                                                            rowSpan={resultData.rows.filter(r => (r.label2 || r.var_label) === (row.label2 || row.var_label)).length}
                                                         >
-                                                            문항
-                                                        </th>
+                                                            {row.label2 || row.var_label}
+                                                        </td>
                                                     )}
-                                                    {headerGroups.row2.map((group, i) => {
-                                                        // Check if spanning from row1 (rowSpan >= 3) OR row3 (rowSpan >= 2)
-                                                        const coveredByRow1 = headerGroups.row1.some(g1 => g1.rowSpan >= 3 && g1.startIndex <= group.startIndex && (g1.startIndex + g1.count) >= (group.startIndex + group.count));
-                                                        const coveredByRow3 = headerGroups.row3.some(g3 => g3.rowSpan >= 2 && g3.startIndex <= group.startIndex && (g3.startIndex + g3.count) >= (group.startIndex + group.count));
-                                                        if (coveredByRow1 || coveredByRow3) return null;
-
-                                                        return (
-                                                            <th key={i} colSpan={group.count} style={{ background: uiSettings?.theme_primary || '#f8fafc',  color: uiSettings?.theme_primary_fg || 'var(--srt-primary-900)', fontWeight: '700', fontSize: '11px', borderLeft: i > 0 ? gridBorder : 'none' }}>
-                                                                {group.label}
-                                                            </th>
-                                                        );
-                                                    })}
-                                                </tr>
-                                            );
-                                        }
-
-                                        // 마지막 라벨 행
-                                        headerRows.push(
-                                            <tr key="label-row">
-                                                {(!hasVarLabel && !headerGroups.showRow2 && !headerGroups.showRow3) && (
-                                                    <th
-                                                        rowSpan={totalRows}
-                                                        colSpan={hasRowLabel2 ? 2 : 1}
-                                                        className="sticky-col sticky-l0"
-                                                        style={{
-                                                            background: uiSettings?.theme_primary || '#f8fafc',
-                                                            fontWeight: '700',
-                                                            color: uiSettings?.theme_primary_fg || 'var(--srt-primary-900)',
-                                                            fontSize: '11px',
-                                                            textAlign: 'center',
-                                                            verticalAlign: 'middle'
-                                                        }}
-                                                    >
-                                                        문항
-                                                    </th>
-                                                )}
-                                                {resultData.columns.map((col, i) => (
-                                                    <th key={i} style={{ minWidth: '80px', background: uiSettings?.theme_primary || '#f8fafc',  color: uiSettings?.theme_primary_fg || '#64748b', fontSize: '11px', fontWeight: '500', borderLeft: i > 0 ? gridBorder : 'none' }}>
-                                                        {col?.label ?? col}
-                                                    </th>
-                                                ))}
-                                            </tr>
-                                        );
-
-                                        return headerRows;
-                                    })()}
-                                </thead>
-                                <tbody>
-                                    {resultData.rows.map((row, i) => {
-                                        const isSingleVal = row.type === 'stat' || row.stat_type;
-                                        const isHideAll = row.hide === 'all' || row.hide === 'all ';
-                                        const isHideN = row.hide === 'n' || isHideAll || effectivePolicy?.show_n === false;
-                                        const isHideP = row.hide === 'p' || isHideAll || effectivePolicy?.show_percent === false;
-                                        const labelColor = row.color || 'inherit';
-
-                                        let rN = effectivePolicy?.n_digits ?? 0;
-                                        let rP = effectivePolicy?.percent_digits ?? 1;
-                                        if (row.round !== undefined && row.round !== null && row.round !== '') {
-                                            rN = Number(row.round);
-                                            rP = Number(row.round);
-                                        }
-
-                                        const formatN = (val) => val === null || val === undefined || val === '' ? '-' : Number(val).toLocaleString(undefined, { minimumFractionDigits: rN, maximumFractionDigits: rN });
-                                        const formatP = (val) => val === null || val === undefined || val === '' ? '-' : Number(val).toLocaleString(undefined, { minimumFractionDigits: rP, maximumFractionDigits: rP });
-
-                                        const isBaseRow = String(row.row_role ?? "").toLowerCase() === "base" || String(row.label ?? "").toLowerCase() === "base" || row.is_base;
-                                        const isSectionAgg = ['top', 'bottom', 'mean', 'std'].some(role => String(row.row_role ?? row.stat_type ?? "").toLowerCase().includes(role));
-                                        const topBorderAttr = isBaseRow ? 'none' : (isSectionAgg ? sectionBorder : gridBorder);
-
-                                        return (
-                                        <tr key={i}>
-                                            {hasRowLabel2 && (
-                                                <td
-                                                    className="label-cell row-group-label sticky-col sticky-l0"
-                                                    style={{
-                                                        display: (i === 0 || (resultData.rows[i - 1].label2 || resultData.rows[i - 1].var_label) !== (row.label2 || row.var_label)) ? 'table-cell' : 'none',
-                                                        verticalAlign: 'middle',
-                                                        background: uiSettings?.theme_primary || '#f8fafc',
-                                                        color: uiSettings?.theme_primary_fg || 'var(--srt-primary-900)',
-                                                        fontSize: '11px',
-                                                        fontWeight: '700',
-                                                        textAlign: 'center',
-                                                        borderTop: topBorderAttr,
-                                                        whiteSpace: 'normal',
-                                                        wordBreak: 'break-all'
-                                                    }}
-                                                    rowSpan={resultData.rows.filter(r => (r.label2 || r.var_label) === (row.label2 || row.var_label)).length}
-                                                >
-                                                    {row.label2 || row.var_label}
-                                                </td>
-                                            )}
-                                            <td className={`label-cell sticky-col ${hasRowLabel2 ? 'sticky-l1' : 'sticky-l0'}`} style={{ textAlign: 'left', fontSize: '11px', color: labelColor, borderTop: topBorderAttr }}>{row.label}</td>
-                                            {row.values.map((v, j) => (
-                                                <td
-                                                    key={j}
-                                                    className={`${v.sig_vs_total === 'up' ? 'sig-highlight-up' : v.sig_vs_total === 'down' ? 'sig-highlight-down' : ''}`}
-                                                    style={{ textAlign: 'right', position: 'relative', borderLeft: j > 0 ? gridBorder : 'none', borderTop: topBorderAttr }}
-                                                >
-                                                    <div style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', justifyContent: 'flex-end', width: '100%', color: labelColor }}>
-                                                        {isHideAll ? null : isSingleVal ? (
-                                                            <span className="cell-value-single" style={{ fontWeight: '600' }}>
-                                                                {row.prefix || ''}{formatN(v.count)}{row.postfix || ''}
-                                                            </span>
-                                                        ) : localDisplayMode === 'all' ? (
-                                                            <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: '2px' }}>
-                                                                {!isHideN && <span className="cell-value">{formatN(v.count)}</span>}
-                                                                {!isHideP && <span className="cell-pct">{row.prefix || ''}{formatP(v.percent)}%{row.postfix || ''}</span>}
+                                                    <td className={`label-cell sticky-col ${hasRowLabel2 ? 'sticky-l1' : 'sticky-l0'}`} style={{ textAlign: 'left', fontSize: '11px', color: labelColor, borderTop: topBorderAttr }}>{row.label}</td>
+                                                    {row.values.map((v, j) => (
+                                                        <td
+                                                            key={j}
+                                                            className={`${v.sig_vs_total === 'up' ? 'sig-highlight-up' : v.sig_vs_total === 'down' ? 'sig-highlight-down' : ''}`}
+                                                            style={{ textAlign: 'right', position: 'relative', borderLeft: j > 0 ? gridBorder : 'none', borderTop: topBorderAttr }}
+                                                        >
+                                                            <div style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', justifyContent: 'flex-end', width: '100%', color: labelColor }}>
+                                                                {isHideAll ? null : isSingleVal ? (
+                                                                    <span className="cell-value-single" style={{ fontWeight: '600' }}>
+                                                                        {row.prefix || ''}{formatN(v.count)}{row.postfix || ''}
+                                                                    </span>
+                                                                ) : localDisplayMode === 'all' ? (
+                                                                    <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: '2px' }}>
+                                                                        {!isHideN && <span className="cell-value">{formatN(v.count)}</span>}
+                                                                        {!isHideP && <span className="cell-pct">{row.prefix || ''}{formatP(v.percent)}%{row.postfix || ''}</span>}
+                                                                    </div>
+                                                                ) : (
+                                                                    <span className="cell-value-single">
+                                                                        {localDisplayMode === 'value' && !isHideN ? formatN(v.count) : null}
+                                                                        {localDisplayMode === 'percent' && !isHideP ? `${row.prefix || ''}${formatP(v.percent)}%${row.postfix || ''}` : null}
+                                                                    </span>
+                                                                )}
                                                             </div>
-                                                        ) : (
-                                                            <span className="cell-value-single">
-                                                                {localDisplayMode === 'value' && !isHideN ? formatN(v.count) : null}
-                                                                {localDisplayMode === 'percent' && !isHideP ? `${row.prefix || ''}${formatP(v.percent)}%${row.postfix || ''}` : null}
-                                                            </span>
-                                                        )}
-                                                    </div>
-                                                </td>
-                                            ))}
-                                        </tr>
-                                        );
-                                    })}
-                                </tbody>
-                            </table>
+                                                        </td>
+                                                    ))}
+                                                </tr>
+                                            );
+                                        })}
+                                    </tbody>
+                                </table>
                             )}
                         </div>
                     )}
@@ -1323,6 +1330,7 @@ const FullscreenModal = ({
                                     externalShowLegend={showLegend}
                                     showLabels={localShowChartValues}
                                     decimals={localChartDataType === 'percentage' ? (displayPolicy?.percent_digits ?? 1) : (displayPolicy?.n_digits ?? 0)}
+                                    excludeZeroValues={true}
                                 />
                             </div>
                         </div>

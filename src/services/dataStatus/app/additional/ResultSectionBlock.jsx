@@ -12,9 +12,9 @@ const toRechartsData = (resultjson, activeDataType) => {
     const labels = resultjson.labels || [];
     const seriesList = resultjson.series || [];
 
-    const series = labels.map(lbl => {
+    const series = labels.map((lbl, idx) => {
         return {
-            field: String(lbl.key),
+            field: `s_${idx}_${String(lbl.key ?? idx)}`,
             name: lbl.label || lbl.key
         };
     });
@@ -31,9 +31,16 @@ const toRechartsData = (resultjson, activeDataType) => {
             rawSeries: s
         };
 
-        labels.forEach(lbl => {
+        labels.forEach((lbl, idx) => {
+            const fieldKey = `s_${idx}_${String(lbl.key ?? idx)}`;
             const valArr = activeDataType === 'percent' ? s.percent : s.count;
-            item[String(lbl.key)] = valArr ? valArr[lbl.key] ?? valArr[labels.indexOf(lbl)] : null;
+            if (Array.isArray(valArr)) {
+                item[fieldKey] = valArr[idx] ?? null;
+            } else if (valArr && typeof valArr === 'object') {
+                item[fieldKey] = valArr[lbl.key] ?? valArr[idx] ?? null;
+            } else {
+                item[fieldKey] = null;
+            }
         });
 
         return item;
@@ -1839,6 +1846,7 @@ export const ResultSectionBlock = ({
                                                 hideHeader={true}
                                                 showLabels={showChartValues}
                                                 decimals={chartDataType === 'percentage' ? (displayPolicy?.percent_digits ?? 1) : (displayPolicy?.n_digits ?? 0)}
+                                                excludeZeroValues={true}
                                             />
                                         </div>
                                     </div>

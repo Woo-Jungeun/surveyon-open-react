@@ -16,7 +16,7 @@ import {
     ChartArea
 } from "@progress/kendo-react-charts";
 import { ArrowLeftRight, LayoutList } from 'lucide-react';
-import { drawing } from '@progress/kendo-drawing';
+import { drawing, geometry } from '@progress/kendo-drawing';
 import WordCloud from 'react-d3-cloud';
 import ChoroplethMap from './ChoroplethMap';
 
@@ -85,7 +85,13 @@ const WordCloudFixer = ({ wordData, dimensions, activePalette, minVal, maxVal })
     return MemoizedWordCloud;
 };
 
-const KendoChart = ({ data, seriesNames, allowedTypes, initialType, suffix = "%", labelLimit = 0, paletteId = 'default', hideHeader = false, externalShowLegend = undefined, showLabels = false, decimals = undefined, isPercent = false, allowAggregate = false }) => {
+const isNonZeroChartValue = (val) => {
+    if (val === null || val === undefined || val === '') return false;
+    const num = Number(val);
+    return !Number.isNaN(num) && num !== 0;
+};
+
+const KendoChart = ({ data, seriesNames, allowedTypes, initialType, suffix = "%", labelLimit = 0, paletteId = 'default', hideHeader = false, externalShowLegend = undefined, showLabels = false, decimals = undefined, isPercent = false, allowAggregate = false, excludeZeroValues = false }) => {
     const activePalette = CHART_PALETTES[paletteId] || CHART_PALETTES.default;
     const [chartType, setChartType] = useState(initialType || 'column');
     const [internalShowLegend, setInternalShowLegend] = useState(false);
@@ -162,9 +168,64 @@ const KendoChart = ({ data, seriesNames, allowedTypes, initialType, suffix = "%"
 
     // 전체/합계 집계 행은 모든 차트에서 제외 (차트 왜곡 방지)
     const AGGREGATE_LABELS = new Set(['전체', '합계', 'total', 'Total', '전체(명)']);
-    const filteredData = Array.isArray(data)
-        ? data.filter(row => allowAggregate || !AGGREGATE_LABELS.has(row.name))
-        : data;
+    const baseFilteredData = useMemo(() => {
+        if (!Array.isArray(data)) return [];
+        return data.filter(row => allowAggregate || !AGGREGATE_LABELS.has(row.name));
+    }, [data, allowAggregate]);
+
+    const isDisplayNonZero = useCallback((val) => {
+        return isNonZeroChartValue(val);
+    }, []);
+
+    // 값이 모두 0인 시리즈 제외 (excludeZeroValues 활성 시)
+    const effectiveSeriesNames = useMemo(() => {
+        const rawSeries = seriesNames || ["완료", "선정탈락", "쿼터오버"];
+        if (!excludeZeroValues || isPieOrDonut || chartType === 'funnel' || isMap || isWordCloud) {
+            return rawSeries;
+        }
+        return rawSeries.filter(s => {
+            const field = typeof s === 'string' ? s : s.field;
+            return baseFilteredData.some(row => isDisplayNonZero(row?.[field]));
+        });
+    }, [seriesNames, excludeZeroValues, isPieOrDonut, chartType, isMap, isWordCloud, baseFilteredData, isDisplayNonZero]);
+
+    const resolveSingleValueField = useCallback((rows) => {
+        const defaultField = (isPercent || suffix === '%') ? 'total_pct' : 'total';
+        if (rows.length > 0 && typeof rows[0][defaultField] !== 'undefined') return defaultField;
+        if (rows.length > 0 && typeof rows[0]['total'] !== 'undefined') return 'total';
+        if (seriesNames && seriesNames.length > 0) {
+            return typeof seriesNames[0] === 'string' ? seriesNames[0] : seriesNames[0].field;
+        }
+        return defaultField;
+    }, [isPercent, suffix, seriesNames]);
+
+    // X축(카테고리) 항목의 표시 대상 값이 모두 0인 경우 해당 X축 항목 제외
+    const filteredData = useMemo(() => {
+        if (!excludeZeroValues) return baseFilteredData;
+        if (isMap || isWordCloud) return baseFilteredData;
+
+        if (isPieOrDonut) {
+            const targetField = resolveSingleValueField(baseFilteredData);
+            return baseFilteredData.filter(row => isDisplayNonZero(row?.[targetField]));
+        }
+
+        if (chartType === 'funnel') {
+            const targetField = (baseFilteredData.length > 0 && typeof baseFilteredData[0]['total'] !== 'undefined')
+                ? 'total'
+                : resolveSingleValueField(baseFilteredData);
+            return baseFilteredData.filter(row => isDisplayNonZero(row?.[targetField]));
+        }
+
+        const activeFields = effectiveSeriesNames
+            .map(s => typeof s === 'string' ? s : s.field)
+            .filter(f => visibleSeries[f] !== false);
+
+        if (activeFields.length === 0) return [];
+
+        return baseFilteredData.filter(row =>
+            activeFields.some(f => isDisplayNonZero(row?.[f]))
+        );
+    }, [baseFilteredData, excludeZeroValues, isMap, isWordCloud, isPieOrDonut, chartType, resolveSingleValueField, effectiveSeriesNames, visibleSeries, isDisplayNonZero]);
 
     // 카테고리 라벨 마우스오버 시 말줄임 전 원본 텍스트 툴팁 표출
     const applyCategoryTooltips = useCallback(() => {
@@ -215,17 +276,7 @@ const KendoChart = ({ data, seriesNames, allowedTypes, initialType, suffix = "%"
 
     const renderSeries = () => {
         if (isPieOrDonut) {
-            // 기준 필드 찾기: 파이/도넛은 보통 단일 차원이므로 가급적 합계(total) 기준 적용을 우선
-            const defaultField = (isPercent || suffix === '%') ? 'total_pct' : 'total';
-            let targetField = defaultField;
-
-            if (filteredData.length > 0 && typeof filteredData[0][defaultField] !== 'undefined') {
-                targetField = defaultField;
-            } else if (filteredData.length > 0 && typeof filteredData[0]['total'] !== 'undefined') {
-                targetField = 'total';
-            } else if (seriesNames && seriesNames.length > 0) {
-                targetField = typeof seriesNames[0] === 'string' ? seriesNames[0] : seriesNames[0].field;
-            }
+            const targetField = resolveSingleValueField(filteredData);
 
             const pieData = filteredData
                 .map((row, index) => ({
@@ -234,7 +285,7 @@ const KendoChart = ({ data, seriesNames, allowedTypes, initialType, suffix = "%"
                     pieValue: Number(row[targetField] || 0),
                     color: activePalette[index % activePalette.length]
                 }))
-                .filter(item => visibleSeries[item.rawName] !== false);
+                .filter(item => visibleSeries[item.rawName] !== false && (!excludeZeroValues || isDisplayNonZero(item.pieValue)));
             return (
                 <ChartSeriesItem
                     type={chartType}
@@ -249,7 +300,7 @@ const KendoChart = ({ data, seriesNames, allowedTypes, initialType, suffix = "%"
 
         if (isHeatmap) {
             const heatmapData = [];
-            const targetSeries = seriesNames || ["완료", "선정탈락", "쿼터오버"];
+            const targetSeries = effectiveSeriesNames;
 
             targetSeries.forEach(s => {
                 const field = typeof s === 'string' ? s : s.field;
@@ -330,12 +381,15 @@ const KendoChart = ({ data, seriesNames, allowedTypes, initialType, suffix = "%"
 
         if (chartType === 'funnel') {
             // 퍼널: 각 행(row)를 단계로, total count를 값으로 사용 (파이/도넛과 동일)
+            const funnelTargetField = (filteredData.length > 0 && typeof filteredData[0]['total'] !== 'undefined')
+                ? 'total'
+                : resolveSingleValueField(filteredData);
             const funnelData = filteredData.map((item, index) => ({
                 name: String(item.name).replace(/\n/g, ' '),
                 rawName: item.name,
-                funnelValue: Number(item['total'] || 0),
+                funnelValue: Number(item[funnelTargetField] || 0),
                 color: activePalette[index % activePalette.length]
-            })).filter(item => visibleSeries[item.rawName] !== false);
+            })).filter(item => visibleSeries[item.rawName] !== false && (!excludeZeroValues || isDisplayNonZero(item.funnelValue)));
 
             return (
                 <ChartSeriesItem
@@ -352,35 +406,115 @@ const KendoChart = ({ data, seriesNames, allowedTypes, initialType, suffix = "%"
             );
         }
 
-        const targetSeries = seriesNames || ["완료", "선정탈락", "쿼터오버"];
+        const targetSeries = effectiveSeriesNames;
 
         // Sophisticated, modern palette matching the theme (Blue/Slate/Teal based with accents)
         const colors = activePalette;
+        const isClusteredZeroCollapse = excludeZeroValues && (chartType === 'column' || chartType === 'bar');
+        const CLUSTER_GAP = 1.5;
+        const CLUSTER_SPACING = 0.25;
 
-        return targetSeries.map((s, index) => {
-            const field = typeof s === 'string' ? s : s.field;
-            const label = typeof s === 'string' ? s : s.name;
+        const renderedSeries = targetSeries
+            .map((s, index) => ({
+                field: typeof s === 'string' ? s : s.field,
+                label: typeof s === 'string' ? s : s.name,
+                color: colors[index % colors.length]
+            }))
+            .filter(s => visibleSeries[s.field] !== false);
+
+        const visibleActiveFields = renderedSeries.map(s => s.field);
+
+        const getClusterShift = (dataItem, seriesIdx, rect, spacingOpt) => {
+            const N = visibleActiveFields.length;
+            if (N <= 1 || !dataItem || !rect || seriesIdx < 0) return { dx: 0, dy: 0 };
+            const nonZeroIndices = [];
+            for (let idx = 0; idx < N; idx++) {
+                if (isDisplayNonZero(dataItem[visibleActiveFields[idx]])) {
+                    nonZeroIndices.push(idx);
+                }
+            }
+            const K = nonZeroIndices.length;
+            const k = nonZeroIndices.indexOf(seriesIdx);
+            if (K <= 0 || K === N || k < 0) return { dx: 0, dy: 0 };
+
+            const isHorizontalBar = chartType === 'bar';
+            const slotSize = isHorizontalBar ? rect.size.height : rect.size.width;
+            const actualSpacing = typeof spacingOpt === 'number' ? spacingOpt : CLUSTER_SPACING;
+            const step = slotSize * (1 + actualSpacing);
+            const delta = (((N - K) / 2) + (k - seriesIdx)) * step;
+            return isHorizontalBar ? { dx: 0, dy: delta } : { dx: delta, dy: 0 };
+        };
+
+        return renderedSeries.map(({ field, label, color }, seriesIdx) => {
             return (
                 <ChartSeriesItem
-                    key={field}
+                    key={`${field}-${seriesIdx}`}
                     type={isRadar ? (chartType === 'radarArea' ? 'radarArea' : 'radarLine') : (isStacked ? "column" : (isScatterPoint ? "line" : chartType))}
                     stack={chartType === 'stacked100Column' ? { type: '100%' } : (chartType === 'stackedColumn' ? true : undefined)}
+                    gap={isClusteredZeroCollapse ? CLUSTER_GAP : undefined}
+                    spacing={isClusteredZeroCollapse ? CLUSTER_SPACING : undefined}
                     data={filteredData}
                     field={field}
                     name={label}
-                    color={colors[index % colors.length]}
-                    visible={visibleSeries[field]}
+                    color={color}
                     style={isRadar ? "smooth" : "normal"}
                     opacity={chartType === 'radarArea' ? 0.3 : undefined}
                     width={isScatterPoint ? 0 : undefined}
-                    markers={isScatterPoint ? { visible: true, size: 10, type: "circle" } : undefined}
+                    markers={isScatterPoint ? {
+                        visible: true,
+                        size: 10,
+                        type: "circle",
+                        visual: excludeZeroValues ? (me) => (!isDisplayNonZero(me.value) ? new drawing.Group() : me.createVisual()) : undefined
+                    } : undefined}
+                    visual={isClusteredZeroCollapse ? (e) => {
+                        if (!isDisplayNonZero(e.value)) return null;
+                        const { dx, dy } = getClusterShift(e.dataItem, seriesIdx, e.rect, e.options?.spacing);
+                        const defaultVisual = e.createVisual();
+                        if ((dx !== 0 || dy !== 0) && defaultVisual) {
+                            defaultVisual.transform(geometry.transform().translate(dx, dy));
+                            try {
+                                const charts = e.sender?._plotArea?.charts || [];
+                                for (const ch of charts) {
+                                    const pts = ch?.points || [];
+                                    const pt = pts.find(p => p && p.dataItem === e.dataItem && p.series?.field === field && !p._zeroShifted);
+                                    if (pt && pt.box && typeof pt.box.translate === 'function') {
+                                        pt.box.translate(dx, dy);
+                                        pt._zeroShifted = true;
+                                        break;
+                                    }
+                                }
+                            } catch (_) {}
+                        }
+                        return defaultVisual;
+                    } : undefined}
+                    highlight={isClusteredZeroCollapse ? {
+                        toggle: (he) => {
+                            he.preventDefault();
+                            if (he.visual) {
+                                he.visual.opacity(he.show ? 0.8 : 1);
+                            }
+                        }
+                    } : undefined}
                     labels={{
                         visible: showLabels,
                         content: (e) => {
-                            if (!e.value || Number(e.value) === 0) return "";
+                            if (!isDisplayNonZero(e.value)) return "";
+                            if (chartType === 'stacked100Column') {
+                                const pct100 = Number(((e.percentage || 0) * 100).toFixed(0));
+                                return pct100 === 0 ? "" : `${pct100}${suffix}`;
+                            }
                             const valStr = decimals !== undefined ? Number(e.value).toFixed(decimals) : e.value;
-                            return chartType === 'stacked100Column' ? `${(e.percentage * 100).toFixed(0)}${suffix}` : `${valStr}${suffix}`;
+                            return `${valStr}${suffix}`;
                         },
+                        visual: isClusteredZeroCollapse ? (le) => {
+                            if (!isDisplayNonZero(le.value)) return new drawing.Group();
+                            const { dx, dy } = getClusterShift(le.dataItem, seriesIdx, le.rect, le.series?.spacing ?? le.options?.spacing);
+                            const labelVisual = le.createVisual();
+                            if ((dx !== 0 || dy !== 0) && labelVisual) {
+                                labelVisual.transform(geometry.transform().translate(dx, dy));
+                            }
+                            return labelVisual;
+                        } : undefined,
                         position: isStacked ? "center" : "outsideEnd",
                         background: "none",
                         color: isStacked ? "#fff" : undefined
@@ -402,7 +536,13 @@ const KendoChart = ({ data, seriesNames, allowedTypes, initialType, suffix = "%"
 
 
 
-    const activeSeriesCount = Object.keys(visibleSeries).length > 0 ? Object.values(visibleSeries).filter(Boolean).length : (seriesNames?.length || 1);
+    const activeSeriesCount = useMemo(() => {
+        const count = effectiveSeriesNames.filter(s => {
+            const f = typeof s === 'string' ? s : s.field;
+            return visibleSeries[f] !== false;
+        }).length;
+        return count || 1;
+    }, [effectiveSeriesNames, visibleSeries]);
 
     // 최대 분류 줄 수 계산
     const maxLines = useMemo(() => {
@@ -413,8 +553,8 @@ const KendoChart = ({ data, seriesNames, allowedTypes, initialType, suffix = "%"
     // 최대 값 계산 (y축 여유 공간 확보용)
     const maxValue = useMemo(() => {
         if (!Array.isArray(filteredData) || filteredData.length === 0) return 100;
-        const targetFields = seriesNames 
-            ? seriesNames.map(s => typeof s === 'string' ? s : s.field)
+        const targetFields = effectiveSeriesNames.length > 0
+            ? effectiveSeriesNames.map(s => typeof s === 'string' ? s : s.field).filter(f => visibleSeries[f] !== false)
             : ['total'];
         
         let maxVal = 0;
@@ -439,7 +579,7 @@ const KendoChart = ({ data, seriesNames, allowedTypes, initialType, suffix = "%"
             }
         });
         return maxVal;
-    }, [filteredData, seriesNames, chartType]);
+    }, [filteredData, effectiveSeriesNames, visibleSeries, chartType]);
 
     // 가로 스크롤이 필요한 차트 타입인지 확인
     const isHorizontalScrollType = ['column', 'stackedColumn', 'stacked100Column', 'line', 'area', 'scatterPoint', 'heatmap'].includes(chartType);
@@ -449,20 +589,21 @@ const KendoChart = ({ data, seriesNames, allowedTypes, initialType, suffix = "%"
     // 최소 너비/높이 계산 (그룹 수 * 항목 수에 비례)
     let calculatedWidth = '100%';
     let calculatedHeight = '100%';
+    const categoryCount = Array.isArray(filteredData) ? filteredData.length : 0;
 
     if (chartType === 'heatmap') {
-        calculatedWidth = Math.max(100, data.length * 100); // 100px per column to accommodate horizontal labels
+        calculatedWidth = Math.max(100, categoryCount * 100); // 100px per column to accommodate horizontal labels
     } else if (isHorizontalScrollType) {
-        const isStacked = ['stackedColumn', 'stacked100Column', 'line', 'area'].includes(chartType);
+        const isStackedOrLine = ['stackedColumn', 'stacked100Column', 'line', 'area'].includes(chartType);
         // Increase base width for stacked types to 180px to safely show long X-axis labels
-        const groupWidth = isStacked ? 180 : Math.max(120, activeSeriesCount * 25);
-        calculatedWidth = Math.max(100, data.length * groupWidth + 100);
+        const groupWidth = isStackedOrLine ? 180 : Math.max(120, activeSeriesCount * 25);
+        calculatedWidth = Math.max(100, categoryCount * groupWidth + 100);
     }
 
     if (isVerticalScrollType) {
         const baseHeight = 30 + maxLines * 18; 
         const groupHeight = Math.max(baseHeight, activeSeriesCount * 12 + 10);
-        calculatedHeight = Math.max(200, data.length * groupHeight + 50);
+        calculatedHeight = Math.max(200, categoryCount * groupHeight + 50);
     }
 
     // --- 그룹 시각화를 위한 PlotBands 및 구분선(Notes) 계산 ---
@@ -682,7 +823,7 @@ const KendoChart = ({ data, seriesNames, allowedTypes, initialType, suffix = "%"
                                 });
                             });
                         } else {
-                            const targetSeries = seriesNames || ["완료", "선정탈락", "쿼터오버"];
+                            const targetSeries = effectiveSeriesNames;
                             targetSeries.forEach((s, index) => {
                                 const field = typeof s === 'string' ? s : s.field;
                                 const label = typeof s === 'string' ? s : s.name;
@@ -733,6 +874,11 @@ const KendoChart = ({ data, seriesNames, allowedTypes, initialType, suffix = "%"
                 </div>
             )}
 
+            {excludeZeroValues && (!Array.isArray(filteredData) || filteredData.length === 0) ? (
+                <div style={{ flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center', height: '100%', color: '#64748b', fontSize: '13px' }}>
+                    표시할 차트 데이터가 없습니다.
+                </div>
+            ) : (
             <div style={{ flex: 1, overflowX: isHorizontalScrollType ? 'auto' : 'hidden', overflowY: isVerticalScrollType ? 'auto' : 'hidden', width: '100%', display: 'flex', flexDirection: 'column' }}>
                 <div style={{
                     width: typeof calculatedWidth === 'number' ? `${calculatedWidth}px` : calculatedWidth,
@@ -744,7 +890,7 @@ const KendoChart = ({ data, seriesNames, allowedTypes, initialType, suffix = "%"
                 }}>
                     <Chart
                         style={{ width: '100%', height: '100%', overflow: 'visible' }}
-                        key={`${chartType}-${JSON.stringify(visibleSeries)}`}
+                        key={`${chartType}-${JSON.stringify(visibleSeries)}-${filteredData?.length || 0}-${showLabels}-${decimals}-${suffix}`}
                         seriesColors={CHART_COLORS}
                         transitions={false}
                     >
@@ -941,7 +1087,7 @@ const KendoChart = ({ data, seriesNames, allowedTypes, initialType, suffix = "%"
                                     <ChartYAxis>
                                         <ChartYAxisItem
                                             name="yAxis"
-                                            categories={(seriesNames || []).map(s => typeof s === 'string' ? s : (s.name || s.label || ''))}
+                                            categories={(effectiveSeriesNames || []).map(s => typeof s === 'string' ? s : (s.name || s.label || ''))}
                                             labels={{
                                                 content: (e) => {
                                                     if (!e.value) return '';
@@ -967,6 +1113,9 @@ const KendoChart = ({ data, seriesNames, allowedTypes, initialType, suffix = "%"
                             render={(e) => {
                                 const category = e.point ? e.point.category : e.category;
                                 const rawValue = e.point ? e.point.value : e.value;
+                                if (excludeZeroValues && (chartType === 'column' || chartType === 'bar') && !isDisplayNonZero(rawValue)) {
+                                    return null;
+                                }
                                 const value = decimals !== undefined && rawValue !== undefined && rawValue !== null 
                                     ? Number(rawValue).toFixed(decimals) 
                                     : rawValue;
@@ -1076,6 +1225,7 @@ const KendoChart = ({ data, seriesNames, allowedTypes, initialType, suffix = "%"
                     </Chart >
                 </div>
             </div>
+            )}
         </div >
     );
 };
