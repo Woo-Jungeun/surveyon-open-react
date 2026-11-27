@@ -14,6 +14,7 @@ import { CHART_THEME_OPTIONS } from '../../../constants/chartThemes';
 import { modalContext } from "@/components/common/Modal.jsx";
 import useUpdateHistory from '@/hooks/useUpdateHistory';
 import DataHeader from "@/services/dataStatus/components/DataHeader";
+import { PageSizeSelector } from "@/services/dataStatus/components/SideBar";
 import { DropDownList } from '@progress/kendo-react-dropdowns';
 import Toast from '@/components/common/Toast';
 
@@ -2008,7 +2009,14 @@ const CrossAnalysisPage = forwardRef(({ onUnsavedChange }, ref) => {
 
     const [currentPage, setCurrentPage] = useState(1);
     const [totalTables, setTotalTables] = useState(0);
-    const PAGE_SIZE = 20;
+    const [pageSize, setPageSize] = useState(() => {
+        const saved = Number(sessionStorage.getItem('srt_crosstab_page_size'));
+        return [20, 50, 100].includes(saved) ? saved : 20;
+    });
+    const pageSizeRef = useRef(pageSize);
+    useEffect(() => {
+        pageSizeRef.current = pageSize;
+    }, [pageSize]);
 
     // Refs to avoid stale closures in event listeners
     const showNRef = useRef(showN);
@@ -2167,7 +2175,8 @@ const CrossAnalysisPage = forwardRef(({ onUnsavedChange }, ref) => {
     };
 
     // --- 데이터 로직 ---
-    const fetchCrossAnalysisData = async (mode = 'normal', targetIdToSelect = null, targetPage = currentPage, currentFilterExp = filterExpression, overrideSigSettings = null, overrideWeight = undefined, searchOverride = undefined) => {
+    const fetchCrossAnalysisData = async (mode = 'normal', targetIdToSelect = null, targetPage = currentPage, currentFilterExp = filterExpression, overrideSigSettings = null, overrideWeight = undefined, searchOverride = undefined, overridePageSize = undefined) => {
+        const effectivePageSize = overridePageSize ?? pageSizeRef.current;
         // 실제 데이터 연동 시 사용할 주석:
         const pageId = sessionStorage.getItem('pageId');
         const user = auth?.user?.userId;
@@ -2459,8 +2468,8 @@ const CrossAnalysisPage = forwardRef(({ onUnsavedChange }, ref) => {
                 pageid: pageId,
                 user: user,
                 banner_mode: selectedXInfoRef.current === '__none__' ? 'stub' : 'override',
-                start: (targetPage - 1) * PAGE_SIZE,
-                limit: PAGE_SIZE,
+                start: (targetPage - 1) * effectivePageSize,
+                limit: effectivePageSize,
                 search: currentSearch,
                 filter_expression: currentFilterExp,
                 use_recoded: true,
@@ -2569,7 +2578,7 @@ const CrossAnalysisPage = forwardRef(({ onUnsavedChange }, ref) => {
                 // 총 테이블 개수 갱신 (total / totalCount / row_count / count)
                 let total = (payload.total !== undefined) ? payload.total : ((payload.totalCount !== undefined) ? payload.totalCount : ((payload.row_count !== undefined) ? payload.row_count : (payload.count !== undefined ? payload.count : undefined)));
                 if (total === undefined) {
-                    if (targetPage === 1 && formatted.length < PAGE_SIZE) {
+                    if (targetPage === 1 && formatted.length < effectivePageSize) {
                         total = formatted.length;
                     } else if (targetPage === 1) {
                         total = 1000; // 예상 fallback (서버에서 total을 안내려줄 경우)
@@ -2703,6 +2712,19 @@ const CrossAnalysisPage = forwardRef(({ onUnsavedChange }, ref) => {
         window.addEventListener("srtBrandThemeUpdated", handleBrandThemeUpdate);
         return () => window.removeEventListener("srtBrandThemeUpdated", handleBrandThemeUpdate);
     }, [selectedBanner, currentPage, filterExpression]);
+    const handlePageSizeChange = useCallback((rawVal) => {
+        const nextSize = Number(typeof rawVal === 'number' ? rawVal : (rawVal?.value?.value ?? rawVal?.target?.value ?? 20));
+        if (![20, 50, 100].includes(nextSize) || nextSize === pageSizeRef.current) return;
+        pageSizeRef.current = nextSize;
+        setPageSize(nextSize);
+        sessionStorage.setItem('srt_crosstab_page_size', String(nextSize));
+        if (currentPage !== 1) {
+            setCurrentPage(1);
+        } else {
+            fetchCrossAnalysisData('normal', null, 1, filterExpression, null, undefined, undefined, nextSize);
+        }
+    }, [currentPage, filterExpression]);
+
     useEffect(() => {
         if (isInitialPageRender.current) {
             isInitialPageRender.current = false;
@@ -4450,10 +4472,10 @@ const CrossAnalysisPage = forwardRef(({ onUnsavedChange }, ref) => {
                             </div>
                         )}
                         <div className="dp-sidebar custom-scrollbar" style={{ flex: 1, display: 'flex', flexDirection: 'column', minHeight: 0, overflow: 'hidden' }}>
-                            <div className="dp-sidebar-title" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', paddingRight: '8px' }}>
+                            <div className="dp-sidebar-title" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                                 <span>테이블 목록 ({totalTables !== undefined && totalTables !== null ? (isNaN(Number(totalTables)) ? totalTables : Number(totalTables).toLocaleString()) : 0})</span>
                                 <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-                                    <button className="dp-sidebar-toggle-btn-compact" onClick={() => setIsBannerSidebarOpen(false)} style={{ display: 'flex', alignItems: 'center' }}>
+                                    <button className="dp-sidebar-toggle-btn-compact" onClick={() => setIsBannerSidebarOpen(false)}>
                                         <ChevronLeft size={16} />
                                     </button>
                                 </div>
@@ -4578,65 +4600,78 @@ const CrossAnalysisPage = forwardRef(({ onUnsavedChange }, ref) => {
                             </div>
 
                             {/* 페이징 UI */}
-                            {totalTables > 0 && (
-                                <div style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', gap: '8px', padding: '10px', borderTop: '1px solid #e2e8f0', background: '#f8fafc', flexShrink: 0 }}>
-                                    <button
-                                        onClick={() => setCurrentPage(1)}
-                                        disabled={currentPage <= 1}
-                                        style={{
-                                            width: '26px', height: '26px', display: 'flex', alignItems: 'center', justifyContent: 'center',
-                                            padding: 0, border: '1px solid #e2e8f0', borderRadius: '6px',
-                                            background: currentPage <= 1 ? '#f8fafc' : '#ffffff',
-                                            cursor: currentPage <= 1 ? 'not-allowed' : 'pointer',
-                                            color: currentPage <= 1 ? '#cbd5e1' : '#475569'
-                                        }}
-                                    >
-                                        <ChevronsLeft size={16} />
-                                    </button>
-                                    <button
-                                        onClick={() => setCurrentPage(p => Math.max(1, p - 1))}
-                                        disabled={currentPage <= 1}
-                                        style={{
-                                            width: '26px', height: '26px', display: 'flex', alignItems: 'center', justifyContent: 'center',
-                                            padding: 0, border: '1px solid #e2e8f0', borderRadius: '6px',
-                                            background: currentPage <= 1 ? '#f8fafc' : '#ffffff',
-                                            cursor: currentPage <= 1 ? 'not-allowed' : 'pointer',
-                                            color: currentPage <= 1 ? '#cbd5e1' : '#475569'
-                                        }}
-                                    >
-                                        <ChevronLeft size={16} />
-                                    </button>
-                                    <div style={{ fontSize: '13px', fontWeight: 600, color: '#0f172a', userSelect: 'none', margin: '0 8px' }}>
-                                        <span style={{ color: 'var(--srt-primary-900)' }}>{currentPage}</span> / <span style={{ color: '#0f172a' }}>{Math.ceil(totalTables / PAGE_SIZE)}</span>
+                            {totalTables > 0 && (() => {
+                                const totalPages = Math.max(1, Math.ceil(totalTables / pageSize));
+                                return (
+                                    <div style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', gap: '4px', padding: '10px 8px', borderTop: '1px solid #e2e8f0', background: '#f8fafc', flexShrink: 0 }}>
+                                        <button
+                                            type="button"
+                                            onClick={() => setCurrentPage(1)}
+                                            disabled={currentPage <= 1}
+                                            style={{
+                                                width: '25px', height: '26px', display: 'flex', alignItems: 'center', justifyContent: 'center',
+                                                padding: 0, border: '1px solid #e2e8f0', borderRadius: '6px',
+                                                background: currentPage <= 1 ? '#f8fafc' : '#ffffff',
+                                                cursor: currentPage <= 1 ? 'not-allowed' : 'pointer',
+                                                color: currentPage <= 1 ? '#cbd5e1' : '#475569',
+                                                flexShrink: 0
+                                            }}
+                                        >
+                                            <ChevronsLeft size={15} />
+                                        </button>
+                                        <button
+                                            type="button"
+                                            onClick={() => setCurrentPage(p => Math.max(1, p - 1))}
+                                            disabled={currentPage <= 1}
+                                            style={{
+                                                width: '25px', height: '26px', display: 'flex', alignItems: 'center', justifyContent: 'center',
+                                                padding: 0, border: '1px solid #e2e8f0', borderRadius: '6px',
+                                                background: currentPage <= 1 ? '#f8fafc' : '#ffffff',
+                                                cursor: currentPage <= 1 ? 'not-allowed' : 'pointer',
+                                                color: currentPage <= 1 ? '#cbd5e1' : '#475569',
+                                                flexShrink: 0
+                                            }}
+                                        >
+                                            <ChevronLeft size={15} />
+                                        </button>
+                                        <div style={{ fontSize: '12.5px', fontWeight: 400, color: '#64748b', userSelect: 'none', margin: '0 4px', whiteSpace: 'nowrap' }}>
+                                            <span style={{ fontWeight: 500, color: 'var(--srt-primary-900)' }}>{currentPage.toLocaleString()}</span> / <span style={{ color: '#64748b' }}>{totalPages.toLocaleString()}</span>
+                                        </div>
+                                        <button
+                                            type="button"
+                                            onClick={() => setCurrentPage(p => Math.min(totalPages, p + 1))}
+                                            disabled={currentPage >= totalPages}
+                                            style={{
+                                                width: '25px', height: '26px', display: 'flex', alignItems: 'center', justifyContent: 'center',
+                                                padding: 0, border: '1px solid #e2e8f0', borderRadius: '6px',
+                                                background: currentPage >= totalPages ? '#f8fafc' : '#ffffff',
+                                                cursor: currentPage >= totalPages ? 'not-allowed' : 'pointer',
+                                                color: currentPage >= totalPages ? '#cbd5e1' : '#475569',
+                                                flexShrink: 0
+                                            }}
+                                        >
+                                            <ChevronRight size={15} />
+                                        </button>
+                                        <button
+                                            type="button"
+                                            onClick={() => setCurrentPage(totalPages)}
+                                            disabled={currentPage >= totalPages}
+                                            style={{
+                                                width: '25px', height: '26px', display: 'flex', alignItems: 'center', justifyContent: 'center',
+                                                padding: 0, border: '1px solid #e2e8f0', borderRadius: '6px',
+                                                background: currentPage >= totalPages ? '#f8fafc' : '#ffffff',
+                                                cursor: currentPage >= totalPages ? 'not-allowed' : 'pointer',
+                                                color: currentPage >= totalPages ? '#cbd5e1' : '#475569',
+                                                flexShrink: 0
+                                            }}
+                                        >
+                                            <ChevronsRight size={15} />
+                                        </button>
+                                        <div style={{ width: '1px', height: '14px', background: '#cbd5e1', margin: '0 3px', flexShrink: 0 }} />
+                                        <PageSizeSelector value={pageSize} onSelect={handlePageSizeChange} />
                                     </div>
-                                    <button
-                                        onClick={() => setCurrentPage(p => Math.min(Math.ceil(totalTables / PAGE_SIZE), p + 1))}
-                                        disabled={currentPage >= Math.ceil(totalTables / PAGE_SIZE)}
-                                        style={{
-                                            width: '26px', height: '26px', display: 'flex', alignItems: 'center', justifyContent: 'center',
-                                            padding: 0, border: '1px solid #e2e8f0', borderRadius: '6px',
-                                            background: currentPage >= Math.ceil(totalTables / PAGE_SIZE) ? '#f8fafc' : '#ffffff',
-                                            cursor: currentPage >= Math.ceil(totalTables / PAGE_SIZE) ? 'not-allowed' : 'pointer',
-                                            color: currentPage >= Math.ceil(totalTables / PAGE_SIZE) ? '#cbd5e1' : '#475569'
-                                        }}
-                                    >
-                                        <ChevronRight size={16} />
-                                    </button>
-                                    <button
-                                        onClick={() => setCurrentPage(Math.ceil(totalTables / PAGE_SIZE))}
-                                        disabled={currentPage >= Math.ceil(totalTables / PAGE_SIZE)}
-                                        style={{
-                                            width: '26px', height: '26px', display: 'flex', alignItems: 'center', justifyContent: 'center',
-                                            padding: 0, border: '1px solid #e2e8f0', borderRadius: '6px',
-                                            background: currentPage >= Math.ceil(totalTables / PAGE_SIZE) ? '#f8fafc' : '#ffffff',
-                                            cursor: currentPage >= Math.ceil(totalTables / PAGE_SIZE) ? 'not-allowed' : 'pointer',
-                                            color: currentPage >= Math.ceil(totalTables / PAGE_SIZE) ? '#cbd5e1' : '#475569'
-                                        }}
-                                    >
-                                        <ChevronsRight size={16} />
-                                    </button>
-                                </div>
-                            )}
+                                );
+                            })()}
                         </div>
                     </div>
 

@@ -204,6 +204,11 @@ const AdditionalAnalysisPage = () => {
     const [isConfigOpen, setIsConfigOpen] = useState(true);
     const [isModalOpen, setIsModalOpen] = useState(false);
     const [tableSearchTerm, setTableSearchTerm] = useState('');
+    const [tableCurrentPage, setTableCurrentPage] = useState(1);
+    const [tablePageSize, setTablePageSize] = useState(() => {
+        const saved = Number(sessionStorage.getItem('srt_additional_page_size'));
+        return [20, 50, 100].includes(saved) ? saved : 20;
+    });
     const [variableSearchTerm, setVariableSearchTerm] = useState('');
     const [selectedWeight, setSelectedWeight] = useState("없음");
     const [tableName, setTableName] = useState(''); // Added table name state
@@ -1155,6 +1160,7 @@ const AdditionalAnalysisPage = () => {
 
                     if (mappedTables.length > 0) {
                         setTables(mappedTables);
+                        setTableCurrentPage(1);
 
                         // Select first table automatically
                         const firstTable = mappedTables[0];
@@ -1500,6 +1506,43 @@ const AdditionalAnalysisPage = () => {
         table.name.toLowerCase().includes(tableSearchTerm.toLowerCase())
     );
 
+    const totalTablePages = Math.max(1, Math.ceil(filteredTables.length / tablePageSize));
+    const safeTableCurrentPage = Math.min(tableCurrentPage, totalTablePages);
+    const pagedTables = filteredTables.slice(
+        (safeTableCurrentPage - 1) * tablePageSize,
+        safeTableCurrentPage * tablePageSize
+    );
+
+    useEffect(() => {
+        if (tableCurrentPage > totalTablePages) {
+            setTableCurrentPage(totalTablePages);
+        }
+    }, [tableCurrentPage, totalTablePages]);
+
+    const handleTableSearch = useCallback((term) => {
+        setTableSearchTerm(term);
+        setTableCurrentPage(1);
+    }, []);
+
+    const handleTablePageChange = useCallback((nextPage) => {
+        const clamped = Math.max(1, Math.min(totalTablePages, nextPage));
+        setTableCurrentPage(clamped);
+        if (tableListRef.current) {
+            tableListRef.current.scrollTop = 0;
+        }
+    }, [totalTablePages]);
+
+    const handleTablePageSizeChange = useCallback((newSize) => {
+        const parsed = Number(newSize);
+        if (![20, 50, 100].includes(parsed) || parsed === tablePageSize) return;
+        sessionStorage.setItem('srt_additional_page_size', String(parsed));
+        setTablePageSize(parsed);
+        setTableCurrentPage(1);
+        if (tableListRef.current) {
+            tableListRef.current.scrollTop = 0;
+        }
+    }, [tablePageSize]);
+
     // Filter variables based on search term & UI rules (recoded or base containing 'ADD')
     const filteredVariables = variables.filter(variable => {
         if (!variable) return false;
@@ -1752,10 +1795,12 @@ const AdditionalAnalysisPage = () => {
         // Add checks for new table handling
         newTable.isNew = true;
 
-        setTables([...tables, newTable]);
+        const nextTables = [...tables, newTable];
+        setTables(nextTables);
         setSelectedTableId(newTable.id);
         setTableName(name); // Set current table name
         setTableSearchTerm('');
+        setTableCurrentPage(Math.max(1, Math.ceil(nextTables.length / tablePageSize)));
 
         // Reset current config for new table and open config
         setRowVars([]);
@@ -3627,6 +3672,7 @@ const AdditionalAnalysisPage = () => {
                     {/* Sidebar */}
                     <SideBar
                         title="테이블 목록"
+                        totalCount={filteredTables.length}
                         headerAction={
                             <button
                                 onClick={handleAddNewTable}
@@ -3635,7 +3681,7 @@ const AdditionalAnalysisPage = () => {
                                 <Plus size={12} /> 추가
                             </button>
                         }
-                        items={filteredTables.map(t => ({
+                        items={pagedTables.map(t => ({
                             ...t,
                             name: t.id === mainBannerId ? (
                                 <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
@@ -3646,11 +3692,16 @@ const AdditionalAnalysisPage = () => {
                         }))}
                         selectedId={selectedTableId}
                         onItemClick={handleTableSelect}
-                        onSearch={setTableSearchTerm}
+                        onSearch={handleTableSearch}
                         onDelete={handleDeleteTable}
                         displayField="name"
                         searchPlaceholder="테이블을 검색하세요."
                         listRef={tableListRef}
+                        currentPage={filteredTables.length > 0 ? safeTableCurrentPage : undefined}
+                        totalPages={filteredTables.length > 0 ? totalTablePages : undefined}
+                        onPageChange={handleTablePageChange}
+                        pageSize={tablePageSize}
+                        onPageSizeChange={handleTablePageSizeChange}
                     />
 
                     {/* Main Content */}
