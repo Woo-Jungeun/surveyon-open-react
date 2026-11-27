@@ -264,6 +264,14 @@ export function DpRequestPageApi() {
         }
     );
 
+    /** 교차분석 - 한글(HWPX) 종합보고서 다운로드 (export) */
+    const exportOverviewHwpx = useMutation(
+        async (data) => {
+            const { _config, ...restData } = data || {};
+            return await api.post(restData, "/datasets/overview/hwpx-export", "API_BASE_URL_DATASTATUS", _config);
+        }
+    );
+
     /** 교차분석 - 현재 결과 저장 (Snapshot) */
     const createSnapshot = useMutation(
         async (data) => {
@@ -397,6 +405,7 @@ export function DpRequestPageApi() {
         getStyleExamples,
         exportOverviewHtml,
         exportOverviewXlsx,
+        exportOverviewHwpx,
         createSnapshot,
         savePageSettings,
         getAiSummary,

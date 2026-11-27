@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useContext, useCallback, useMemo, forwardRef, useImperativeHandle, useRef } from 'react';
 import { useSelector } from 'react-redux';
-import { Settings, Trash2, Search, ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight, Info, HelpCircle, Wand2, Plus, Copy, ChevronDown, ChevronUp, Sparkles, Table2, BarChart3, Cloud, BarChart2, BarChartHorizontal, LineChart, PieChart, Donut, AreaChart, LayoutGrid, Radar, Layers, Percent, Filter, Aperture, MoveVertical, MoreHorizontal, Waves, GitCommitVertical, Target, X, Download, Check, LayoutList, Loader2 } from 'lucide-react';
+import { Settings, Trash2, Search, ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight, Info, HelpCircle, Wand2, Plus, Copy, ChevronDown, ChevronUp, Sparkles, Table2, BarChart3, Cloud, BarChart2, BarChartHorizontal, LineChart, PieChart, Donut, AreaChart, LayoutGrid, Radar, Layers, Percent, Filter, Aperture, MoveVertical, MoreHorizontal, Waves, GitCommitVertical, Target, X, Download, Check, LayoutList, Loader2, FileText } from 'lucide-react';
 import { Popup } from '@progress/kendo-react-popup';
 import { DpRequestPageApi } from '../dpRequest/DpRequestPageApi';
 import GlobalFilterBadge from '../../common/GlobalFilterBadge';
@@ -1620,7 +1620,7 @@ const BannerBlock = React.memo(({ banner, index, isLast, showN, showPct, decimal
 
 const CrossAnalysisPage = forwardRef(({ onUnsavedChange }, ref) => {
     const auth = useSelector((store) => store.auth);
-    const { getOverviewContext, getTableDetail, getOverviewStyled, savePageSettings, exportOverviewXlsx, createSnapshot, evaluateChartData, deleteBaseVariable, getAiModels, getCrosstabAiSummaryAll, cancelCrosstabAiSummary } = DpRequestPageApi();
+    const { getOverviewContext, getTableDetail, getOverviewStyled, savePageSettings, exportOverviewXlsx, exportOverviewHwpx, createSnapshot, evaluateChartData, deleteBaseVariable, getAiModels, getCrosstabAiSummaryAll, cancelCrosstabAiSummary } = DpRequestPageApi();
     const [models, setModels] = useState([]);
     const [selectedModel, setSelectedModel] = useState("");
     const modelsFetchedRef = useRef(false);
@@ -1660,6 +1660,10 @@ const CrossAnalysisPage = forwardRef(({ onUnsavedChange }, ref) => {
     const [isExcelDropdownOpen, setIsExcelDropdownOpen] = useState(false); // 엑셀 다운로드 시트 모드 드롭다운 열림 여부
     const [excelSheetMode, setExcelSheetMode] = useState('single'); // 'single' | 'per_question'
     const excelDropdownRef = useRef(null);
+    const [isHwpxModalOpen, setIsHwpxModalOpen] = useState(false); // 한글(HWPX) 종합보고서 다운로드 모달 열림 여부
+    const [hwpxOrientation, setHwpxOrientation] = useState('landscape'); // 'landscape' | 'portrait'
+    const [hwpxIncludeChart, setHwpxIncludeChart] = useState(true);
+    const [hwpxIncludeAiSummary, setHwpxIncludeAiSummary] = useState(true);
     const [snapshotLabel, setSnapshotLabel] = useState('');
     const [snapshotMemo, setSnapshotMemo] = useState('');
     const isHistoryAction = useRef(false);
@@ -3139,6 +3143,118 @@ const CrossAnalysisPage = forwardRef(({ onUnsavedChange }, ref) => {
         }
     };
 
+    const handleHwpxExport = async () => {
+        const pageId = sessionStorage.getItem('pageId');
+        const user = auth?.user?.userId;
+        if (!pageId || !user) return;
+
+        try {
+            loadingSpinner.show();
+            const sigPolicy = buildSigPolicy(sigType, sigExcludeUnderN, sigExcludeEtc, sigLevel, sigDiffMin, sigDiffMax, sigExcludeColumnUnderN, sigUpColor, sigShowArrow);
+
+            const activeBanner = banners.find(b => b.id === selectedBanner) || banners[0];
+            const baseRow = activeBanner?.info?.find(row =>
+                String(row.row_role ?? "").toLowerCase() === 'base' ||
+                String(row.type ?? "").toLowerCase() === 'base' ||
+                String(row.key ?? "").toLowerCase() === 'base'
+            ) || activeBanner?.dataResult?.rows?.find(row =>
+                String(row.row_role ?? "").toLowerCase() === 'base' ||
+                String(row.type ?? "").toLowerCase() === 'base' ||
+                String(row.key ?? "").toLowerCase() === 'base'
+            );
+            const hasParenthesisOnScreen = baseRow
+                ? (baseRow.prefix === "(" && baseRow.postfix === ")")
+                : true;
+
+            const requestData = {
+                pageid: pageId,
+                user: user,
+                use_recoded: true,
+                banner_mode: selectedXInfo === '__none__' ? 'stub' : 'override',
+                hide_zero_base_columns: hideZeroBaseColumns,
+                zero_base_columns: hideZeroBaseColumns,
+                zero_banners: hideZeroBaseColumns,
+                zero_stubs: uiSettings?.hide_zero_stubs ?? false,
+                start: 0,
+                limit: 0,
+                search: bannerSearch,
+                filter_expression: filterExpression,
+                include_stats: sigType === 't-test' ? ["t-test"] : (sigType === 'z-test' ? ["z-test"] : []),
+                weight_mode: selectedWeight !== '없음' ? 'weight' : 'none',
+                weight_variable: selectedWeight !== '없음' ? selectedWeight : null,
+                is_transpose: isTranspose,
+                hwpx_orientation: hwpxOrientation || 'landscape',
+                hwpx_include_chart: !!hwpxIncludeChart,
+                hwpx_include_ai_summary: !!hwpxIncludeAiSummary,
+                hwpx_selected_tables: null,
+                display_policy: {
+                    show_n: showN,
+                    show_percent: showPct,
+                    is_transpose: isTranspose,
+                    percent_symbol: uiSettings?.percent_symbol ?? showPct,
+                    percent_as_column: uiSettings?.percent_as_column ?? uiSettings?.format_percent_as_column ?? false,
+                    stub_group_layout: uiSettings?.stub_group_layout ?? 'merge',
+                    hide_zero_base_columns: hideZeroBaseColumns,
+                    hide_zero_stubs: uiSettings?.hide_zero_stubs ?? false,
+                    hide_zero_banners: uiSettings?.hide_zero_banners ?? false,
+                    n_digits: Number(decimalN === '' ? 0 : decimalN),
+                    percent_digits: Number(decimalPct === '' ? 1 : decimalPct),
+                    mean_digits: uiSettings?.mean_digits ?? 2,
+                    std_digits: uiSettings?.std_digits ?? 2,
+                    median_digits: uiSettings?.median_digits ?? 2,
+                    min_digits: uiSettings?.min_digits ?? 0,
+                    max_digits: uiSettings?.max_digits ?? 0,
+                    var_digits: uiSettings?.var_digits ?? 2,
+                    zero_display: uiSettings?.zero_display || "0",
+                    empty_display: uiSettings?.empty_display || "blank",
+                    format_bracket_all_n: !!(uiSettings?.format_bracket_all_n ?? uiSettings?.bracket_all_n ?? false),
+                    bracket_all_n: !!(uiSettings?.format_bracket_all_n ?? uiSettings?.bracket_all_n ?? false),
+                    show_base_parenthesis: hasParenthesisOnScreen,
+                    base_prefix: hasParenthesisOnScreen ? "(" : "",
+                    base_postfix: hasParenthesisOnScreen ? ")" : "",
+                    ...sigPolicy
+                },
+                _config: {
+                    headers: {
+                        significance: "true"
+                    }
+                }
+            };
+            if (selectedXInfo !== '__none__') {
+                requestData.banner = [selectedXInfo];
+            }
+
+            const result = await exportOverviewHwpx.mutateAsync(requestData);
+            const payload = result?.resultjson || result || {};
+
+            if (String(result?.success) === "777" && payload.content_base64) {
+                const binaryString = window.atob(payload.content_base64);
+                const len = binaryString.length;
+                const bytes = new Uint8Array(len);
+                for (let i = 0; i < len; i++) {
+                    bytes[i] = binaryString.charCodeAt(i);
+                }
+                const blob = new Blob([bytes], { type: payload.mime_type || payload.content_type || 'application/hwp+zip' });
+                const url = URL.createObjectURL(blob);
+                const link = document.createElement('a');
+                link.href = url;
+                const pageTitle = sessionStorage.getItem('pagetitle') || projectNum || pageId;
+                link.setAttribute('download', payload.filename || `${pageTitle}_교차분석_종합보고서.hwpx`);
+                document.body.appendChild(link);
+                link.click();
+                document.body.removeChild(link);
+                URL.revokeObjectURL(url);
+            } else {
+                modal.showAlert('오류', payload?.message || result?.message || '한글(HWPX) 보고서 생성에 실패했습니다.');
+            }
+        } catch (error) {
+            console.error('HWPX Export Error:', error);
+            modal.showAlert('오류', '한글(HWPX) 다운로드 중 문제가 발생했습니다.');
+        } finally {
+            loadingSpinner.hide();
+        }
+    };
+
     return (
         <>
             <style>
@@ -4272,7 +4388,7 @@ const CrossAnalysisPage = forwardRef(({ onUnsavedChange }, ref) => {
                             }}
                         >
                             <Download size={16} strokeWidth={2.5} />
-                            <span>엑셀 다운로드</span>
+                            <span style={{ fontSize: '13px', fontWeight: 600, color: 'inherit' }}>엑셀 다운로드</span>
                             <ChevronDown
                                 size={14}
                                 strokeWidth={2.3}
@@ -4409,6 +4525,25 @@ const CrossAnalysisPage = forwardRef(({ onUnsavedChange }, ref) => {
                             </div>
                         )}
                     </div>
+                    <button
+                        type="button"
+                        className="dp-btn"
+                        onClick={() => {
+                            setIsExcelDropdownOpen(false);
+                            setIsHwpxModalOpen(true);
+                        }}
+                        onMouseOver={(e) => { e.currentTarget.style.background = 'var(--srt-primary-50, #eff6ff)'; }}
+                        onMouseOut={(e) => { e.currentTarget.style.background = '#ffffff'; }}
+                        style={{
+                            color: 'var(--srt-primary-600)', border: '1px solid var(--srt-primary-600)', background: '#ffffff',
+                            height: '32px', padding: '0 14px', display: 'flex', alignItems: 'center', justifyContent: 'center',
+                            borderRadius: '6px', fontSize: '13px', fontWeight: 600, cursor: 'pointer', marginLeft: '8px', gap: '6px',
+                            transition: 'background 0.15s ease'
+                        }}
+                    >
+                        <FileText size={15} strokeWidth={2.3} />
+                        <span style={{ fontSize: '13px', fontWeight: 600, color: 'inherit' }}>한글 다운로드</span>
+                    </button>
                     {/* <button
                         className="dp-btn"
                         onClick={() => {
@@ -5144,7 +5279,7 @@ const CrossAnalysisPage = forwardRef(({ onUnsavedChange }, ref) => {
                     <div style={{ background: '#fff', borderRadius: '16px', padding: '32px', width: '450px', boxShadow: '0 20px 25px -5px rgba(0,0,0,0.1), 0 10px 10px -5px rgba(0,0,0,0.04)', border: '1px solid #f1f5f9' }}>
                         <h3 style={{ margin: '0 0 12px 0', fontSize: '18px', fontWeight: 700, color: '#0f172a', display: 'flex', alignItems: 'center', gap: '10px' }}>
                             <Download size={22} color="var(--srt-primary-600)" strokeWidth={2.5} />
-                            <span>엑셀 다운로드</span>
+                            <span style={{ fontSize: '18px', fontWeight: 700, color: '#0f172a' }}>엑셀 다운로드</span>
                             <span style={{
                                 marginLeft: 'auto',
                                 fontSize: '12px',
@@ -5270,6 +5405,260 @@ const CrossAnalysisPage = forwardRef(({ onUnsavedChange }, ref) => {
                                 style={{ padding: '10px 24px', background: 'var(--srt-primary-500)', color: '#ffffff', border: 'none', borderRadius: '8px', cursor: 'pointer', fontSize: '14px', fontWeight: 600, transition: 'background 0.2s' }}
                             >
                                 다운로드
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            )}
+
+            {isHwpxModalOpen && (
+                <div
+                    onClick={() => setIsHwpxModalOpen(false)}
+                    style={{ position: 'fixed', top: 0, left: 0, right: 0, bottom: 0, background: 'rgba(15, 23, 42, 0.42)', zIndex: 100000, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '16px' }}
+                >
+                    <div
+                        onClick={(e) => e.stopPropagation()}
+                        style={{
+                            background: '#ffffff',
+                            borderRadius: '16px',
+                            padding: '26px 28px 24px 28px',
+                            width: '510px',
+                            maxWidth: '94vw',
+                            boxShadow: '0 20px 35px -8px rgba(15, 23, 42, 0.18), 0 8px 16px -6px rgba(15, 23, 42, 0.08)',
+                            border: '1px solid #e2e8f0',
+                            position: 'relative',
+                            boxSizing: 'border-box'
+                        }}
+                    >
+                        <button
+                            type="button"
+                            onClick={() => setIsHwpxModalOpen(false)}
+                            aria-label="닫기"
+                            style={{
+                                position: 'absolute',
+                                top: '20px',
+                                right: '20px',
+                                width: '28px',
+                                height: '28px',
+                                borderRadius: '6px',
+                                border: 'none',
+                                background: 'transparent',
+                                color: '#64748b',
+                                display: 'flex',
+                                alignItems: 'center',
+                                justifyContent: 'center',
+                                cursor: 'pointer'
+                            }}
+                            onMouseEnter={(e) => { e.currentTarget.style.background = '#f1f5f9'; e.currentTarget.style.color = '#0f172a'; }}
+                            onMouseLeave={(e) => { e.currentTarget.style.background = 'transparent'; e.currentTarget.style.color = '#64748b'; }}
+                        >
+                            <X size={18} strokeWidth={2.2} />
+                        </button>
+
+                        <h3 style={{ margin: '0 0 8px 0', fontSize: '19.5px', fontWeight: 700, color: '#0f172a', display: 'flex', alignItems: 'center', gap: '9px', paddingRight: '28px' }}>
+                            <FileText size={22} color="var(--srt-primary-600)" strokeWidth={2.3} style={{ flexShrink: 0 }} />
+                            <span style={{ fontSize: '19.5px', fontWeight: 700, color: '#0f172a', lineHeight: 1.3 }}>한글(HWPX) 종합보고서 다운로드</span>
+                        </h3>
+                        <p style={{ margin: '0 0 22px 0', fontSize: '13px', color: '#64748b', fontWeight: 400, lineHeight: 1.5 }}>
+                            모든 문항의 교차표, 시각화 차트, AI 요약을 한글(HWPX) 표준 문서로 일괄 추출합니다.
+                        </p>
+
+                        {/* 용지 방향 선택 */}
+                        <div style={{ marginBottom: '18px' }}>
+                            <div style={{ display: 'flex', alignItems: 'center', gap: '6px', marginBottom: '9px', fontSize: '12.5px', fontWeight: 700, color: '#334155' }}>
+                                <LayoutGrid size={14} color="#64748b" />
+                                <span style={{ fontSize: '12.5px', fontWeight: 700, color: '#334155' }}>용지 방향 선택</span>
+                            </div>
+                            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px' }}>
+                                {[
+                                    {
+                                        value: 'landscape',
+                                        title: '가로형 (Landscape)',
+                                        badge: '권장',
+                                        desc: '교차표 열이 많을 때 잘림 없이 넓게 보기에 최적화'
+                                    },
+                                    {
+                                        value: 'portrait',
+                                        title: '세로형 (Portrait)',
+                                        badge: null,
+                                        desc: '문서 인쇄 및 일반적인 수직 보고서 서식'
+                                    }
+                                ].map((opt) => {
+                                    const isSelected = hwpxOrientation === opt.value;
+                                    return (
+                                        <button
+                                            key={opt.value}
+                                            type="button"
+                                            onClick={() => setHwpxOrientation(opt.value)}
+                                            style={{
+                                                padding: '13px 14px',
+                                                borderRadius: '10px',
+                                                border: isSelected ? '1.5px solid var(--srt-primary-500)' : '1px solid #e2e8f0',
+                                                background: isSelected ? 'color-mix(in srgb, var(--srt-primary-50, #eff6ff) 55%, #ffffff)' : '#ffffff',
+                                                textAlign: 'left',
+                                                cursor: 'pointer',
+                                                display: 'flex',
+                                                flexDirection: 'column',
+                                                gap: '6px',
+                                                transition: 'all 0.15s ease',
+                                                boxSizing: 'border-box'
+                                            }}
+                                        >
+                                            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '6px', width: '100%' }}>
+                                                <span style={{ fontSize: '13.5px', fontWeight: 700, color: isSelected ? 'var(--srt-primary-800, #0f172a)' : '#1e293b' }}>
+                                                    {opt.title}
+                                                </span>
+                                                {opt.badge && (
+                                                    <span style={{
+                                                        fontSize: '11px',
+                                                        fontWeight: 600,
+                                                        color: 'var(--srt-primary-700, #1d4ed8)',
+                                                        background: 'var(--srt-primary-100, #dbeafe)',
+                                                        padding: '2px 7px',
+                                                        borderRadius: '5px',
+                                                        flexShrink: 0
+                                                    }}>
+                                                        {opt.badge}
+                                                    </span>
+                                                )}
+                                            </div>
+                                            <span style={{ fontSize: '12px', fontWeight: 400, color: '#64748b', lineHeight: 1.45 }}>
+                                                {opt.desc}
+                                            </span>
+                                        </button>
+                                    );
+                                })}
+                            </div>
+                        </div>
+
+                        {/* 포함 항목 선택 */}
+                        <div style={{ marginBottom: '24px' }}>
+                            <div style={{ marginBottom: '9px', fontSize: '12.5px', fontWeight: 700, color: '#334155' }}>
+                                포함 항목 선택
+                            </div>
+                            <div style={{
+                                padding: '14px 16px',
+                                background: '#f8fafc',
+                                borderRadius: '10px',
+                                border: '1px solid #e2e8f0',
+                                display: 'flex',
+                                flexDirection: 'column',
+                                gap: '11px'
+                            }}>
+                                {/* 1. 교차표 (필수 고정) */}
+                                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', userSelect: 'none', cursor: 'default' }}>
+                                    <div style={{ display: 'flex', alignItems: 'center', gap: '9px' }}>
+                                        <div style={{
+                                            width: '18px', height: '18px', borderRadius: '4px',
+                                            background: 'var(--srt-primary-600)',
+                                            border: '1.5px solid var(--srt-primary-600)',
+                                            display: 'flex', alignItems: 'center', justifyContent: 'center',
+                                            flexShrink: 0
+                                        }}>
+                                            <Check size={12} color="#ffffff" strokeWidth={3.2} />
+                                        </div>
+                                        <span style={{ fontSize: '13.5px', fontWeight: 600, color: '#1e293b' }}>교차표</span>
+                                    </div>
+                                    <span style={{
+                                        fontSize: '11px',
+                                        fontWeight: 600,
+                                        color: 'var(--srt-primary-700, #1d4ed8)',
+                                        background: 'var(--srt-primary-50, #eff6ff)',
+                                        border: '1px solid var(--srt-primary-200, #bfdbfe)',
+                                        padding: '2px 8px',
+                                        borderRadius: '999px',
+                                        lineHeight: 1.35
+                                    }}>
+                                        필수
+                                    </span>
+                                </div>
+
+                                {/* 2. 차트 */}
+                                <div
+                                    onClick={() => setHwpxIncludeChart(prev => !prev)}
+                                    style={{ display: 'flex', alignItems: 'center', gap: '9px', cursor: 'pointer', userSelect: 'none' }}
+                                >
+                                    <div style={{
+                                        width: '18px', height: '18px', borderRadius: '4px',
+                                        background: hwpxIncludeChart ? 'var(--srt-primary-600)' : '#ffffff',
+                                        border: `1.5px solid ${hwpxIncludeChart ? 'var(--srt-primary-600)' : '#cbd5e1'}`,
+                                        display: 'flex', alignItems: 'center', justifyContent: 'center',
+                                        flexShrink: 0,
+                                        transition: 'all 0.15s ease'
+                                    }}>
+                                        {hwpxIncludeChart && <Check size={12} color="#ffffff" strokeWidth={3.2} />}
+                                    </div>
+                                    <span style={{ fontSize: '13.5px', fontWeight: 600, color: '#1e293b' }}>차트</span>
+                                </div>
+
+                                {/* 3. AI요약분석 */}
+                                <div
+                                    onClick={() => setHwpxIncludeAiSummary(prev => !prev)}
+                                    style={{ display: 'flex', alignItems: 'center', gap: '9px', cursor: 'pointer', userSelect: 'none' }}
+                                >
+                                    <div style={{
+                                        width: '18px', height: '18px', borderRadius: '4px',
+                                        background: hwpxIncludeAiSummary ? 'var(--srt-primary-600)' : '#ffffff',
+                                        border: `1.5px solid ${hwpxIncludeAiSummary ? 'var(--srt-primary-600)' : '#cbd5e1'}`,
+                                        display: 'flex', alignItems: 'center', justifyContent: 'center',
+                                        flexShrink: 0,
+                                        transition: 'all 0.15s ease'
+                                    }}>
+                                        {hwpxIncludeAiSummary && <Check size={12} color="#ffffff" strokeWidth={3.2} />}
+                                    </div>
+                                    <span style={{ fontSize: '13.5px', fontWeight: 600, color: '#1e293b' }}>AI요약분석</span>
+                                </div>
+                            </div>
+                        </div>
+
+                        {/* 하단 버튼 */}
+                        <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '8px' }}>
+                            <button
+                                type="button"
+                                onClick={() => setIsHwpxModalOpen(false)}
+                                onMouseOver={(e) => { e.currentTarget.style.background = '#f8fafc'; }}
+                                onMouseOut={(e) => { e.currentTarget.style.background = '#ffffff'; }}
+                                style={{
+                                    height: '38px',
+                                    padding: '0 18px',
+                                    background: '#ffffff',
+                                    color: '#475569',
+                                    border: '1px solid #cbd5e1',
+                                    borderRadius: '8px',
+                                    cursor: 'pointer',
+                                    fontSize: '13.5px',
+                                    fontWeight: 600,
+                                    transition: 'background 0.15s ease'
+                                }}
+                            >
+                                취소
+                            </button>
+                            <button
+                                type="button"
+                                onClick={async () => {
+                                    setIsHwpxModalOpen(false);
+                                    await handleHwpxExport();
+                                }}
+                                onMouseOver={(e) => { e.currentTarget.style.background = 'var(--srt-primary-700, var(--srt-primary-600))'; }}
+                                onMouseOut={(e) => { e.currentTarget.style.background = 'var(--srt-primary-600)'; }}
+                                style={{
+                                    height: '38px',
+                                    padding: '0 20px',
+                                    background: 'var(--srt-primary-600)',
+                                    color: '#ffffff',
+                                    border: 'none',
+                                    borderRadius: '8px',
+                                    cursor: 'pointer',
+                                    fontSize: '13.5px',
+                                    fontWeight: 600,
+                                    display: 'inline-flex',
+                                    alignItems: 'center',
+                                    gap: '7px',
+                                    transition: 'background 0.15s ease'
+                                }}
+                            >
+                                <FileText size={15} strokeWidth={2.2} />
+                                <span style={{ fontSize: '13.5px', fontWeight: 600, color: '#ffffff' }}>다운로드</span>
                             </button>
                         </div>
                     </div>
