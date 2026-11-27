@@ -949,6 +949,7 @@ const handleStubPointerDownCapture = (e, rowId, field) => {
 
     // 3. 상태 저장 및 초기화
     const idStr = String(rowId);
+    const prevEnteredField = stubDragLastEnteredField;
     isDraggingStubGrid = true;
     stubDragStartId = idStr;
     stubDragLastEnteredId = idStr;
@@ -986,8 +987,8 @@ const handleStubPointerDownCapture = (e, rowId, field) => {
     // 4. 단일 / 다중 선택 로직 분기
     const isMultiSelect = e.ctrlKey || e.metaKey;
     if (!isMultiSelect) {
-        // [단일 클릭의 경우] - 이미 다중선택으로 칠해진 영역 안에서 드롭다운을 열기 위해 클릭한 경우는 초기화 우회
-        if (!stubDragSelectedIds.has(idStr)) {
+        // [단일 클릭의 경우] - 같은 컬럼에서 이미 다중선택으로 칠해진 영역 안을 클릭한 경우만 초기화 우회 (다른 컬럼 클릭 시 초기화)
+        if (!stubDragSelectedIds.has(idStr) || (prevEnteredField && prevEnteredField !== field)) {
             stubDragSelectedIds.clear();
             document.querySelectorAll('.stub-cell-selected').forEach(el => el.classList.remove('stub-cell-selected'));
         }
@@ -1259,6 +1260,267 @@ const DISABLED_CELL_STYLE = {
     userSelect: 'none'
 };
 
+// HMR 시 훅 개수 변경 없이 최신 프리셋 및 페이지별 base_variables 목록을 참조하기 위한 캐시
+let latestRankPresetsCache = [];
+const latestBaseVarIdsByPage = new Map();
+
+const addBaseVarIdToSet = (set, rawId) => {
+    if (!rawId) return;
+    const s = String(rawId).trim();
+    if (!s) return;
+    set.add(s);
+    set.add(s.toUpperCase());
+};
+
+const hasBaseVarIdInSet = (set, rawId) => {
+    if (!set || set.size === 0 || !rawId) return true;
+    const s = String(rawId).trim();
+    return set.has(s) || set.has(s.toUpperCase());
+};
+
+// 프리셋 배열/맵 정규화 (객체 맵 형태, preset_id/key 필드 호환 + table/detail 상세 조합 병합)
+const normalizePresetList = (rawData, detailList = []) => {
+    let baseList = [];
+    if (Array.isArray(rawData)) {
+        baseList = rawData.map(item => {
+            if (typeof item === 'object' && item !== null) {
+                const resolvedId = item.id ?? item.preset_id ?? item.key ?? item.code ?? item.value ?? item.name ?? item.label ?? '';
+                const resolvedLabel = item.label ?? item.name ?? item.preset_name ?? item.title ?? item.text ?? resolvedId;
+                return { ...item, id: String(resolvedId), label: String(resolvedLabel) };
+            }
+            return { id: String(item ?? ''), label: String(item ?? '') };
+        });
+    } else if (rawData && typeof rawData === 'object') {
+        baseList = Object.entries(rawData).map(([k, v]) => {
+            if (typeof v === 'object' && v !== null) {
+                const resolvedId = v.id ?? v.preset_id ?? v.key ?? v.code ?? v.value ?? k;
+                const resolvedLabel = v.label ?? v.name ?? v.preset_name ?? v.title ?? v.text ?? resolvedId;
+                return { ...v, id: String(resolvedId), label: String(resolvedLabel) };
+            }
+            return { id: String(k), label: String(v ?? k) };
+        });
+    }
+
+    const detailArr = Array.isArray(detailList) ? detailList : [];
+    if (detailArr.length === 0) return baseList;
+
+    const detailById = new Map();
+    const detailByName = new Map();
+    detailArr.forEach(d => {
+        if (!d || typeof d !== 'object') return;
+        const dId = String(d.id ?? d.preset_id ?? '').trim();
+        const dName = String(d.name ?? d.label ?? d.preset_name ?? '').trim();
+        if (dId) detailById.set(dId, d);
+        if (dName) detailByName.set(dName, d);
+    });
+
+    if (baseList.length === 0) {
+        return detailArr.map(d => {
+            if (typeof d === 'object' && d !== null) {
+                const resolvedId = d.id ?? d.preset_id ?? d.name ?? d.label ?? '';
+                const resolvedLabel = d.label ?? d.name ?? d.preset_name ?? resolvedId;
+                return { ...d, id: String(resolvedId), label: String(resolvedLabel) };
+            }
+            return d;
+        });
+    }
+
+    return baseList.map(p => {
+        if (!p || typeof p !== 'object') return p;
+        const pId = String(p.id ?? p.preset_id ?? p.key ?? p.code ?? p.value ?? '').trim();
+        const pName = String(p.label ?? p.name ?? p.preset_name ?? '').trim();
+        const detail = (pId && detailById.get(pId)) || (pName && detailByName.get(pName));
+        if (!detail) return p;
+        const mergedId = p.id ?? p.preset_id ?? detail.id ?? pId;
+        const mergedLabel = p.label ?? p.name ?? detail.label ?? detail.name ?? mergedId;
+        return {
+            ...detail,
+            ...p,
+            id: String(mergedId),
+            label: String(mergedLabel),
+            combinations: p.combinations ?? detail.combinations,
+            ranks: p.ranks ?? detail.ranks,
+            options: p.options ?? detail.options,
+            groups: p.groups ?? detail.groups,
+        };
+    });
+};
+
+// 단일 rank_output 항목에서 순위 조합 문자열("1", "2", "1+2", "1+3" 등)과 시작/끝 순위를 손실 없이 추출
+const parseRankOutputSpec = (out) => {
+    if (!out || typeof out !== 'object') {
+        return { rankIdStr: '1', startRank: 1, endRank: 1 };
+    }
+
+    if (out._manual_range && out.start_rank !== undefined && out.end_rank !== undefined) {
+        const start = Math.min(Number(out.start_rank) || 1, Number(out.end_rank) || 1);
+        const end = Math.max(Number(out.start_rank) || 1, Number(out.end_rank) || 1);
+        const rankIdStr = start === end
+            ? `${start}`
+            : Array.from({ length: end - start + 1 }, (_, i) => start + i).join('+');
+        return { rankIdStr, startRank: start, endRank: end };
+    }
+
+    const rawExpr = typeof out.rank_output === 'string' || typeof out.rank_output === 'number'
+        ? String(out.rank_output).trim()
+        : '';
+    if (rawExpr && /^[0-9]+(\+[0-9]+)*$/.test(rawExpr)) {
+        const nums = rawExpr.split('+').map(Number).filter(n => !isNaN(n) && n > 0);
+        if (nums.length > 0) {
+            return {
+                rankIdStr: nums.join('+'),
+                startRank: Math.min(...nums),
+                endRank: Math.max(...nums),
+            };
+        }
+    }
+
+    const arrRanks = Array.isArray(out.ranks) ? out.ranks : (Array.isArray(out.values) ? out.values : null);
+    if (arrRanks && arrRanks.length > 0) {
+        const nums = arrRanks.map(Number).filter(n => !isNaN(n) && n > 0).sort((a, b) => a - b);
+        if (nums.length > 0) {
+            return {
+                rankIdStr: nums.join('+'),
+                startRank: nums[0],
+                endRank: nums[nums.length - 1],
+            };
+        }
+    }
+
+    const sRank = Number(out.start_rank) || Number(out.rank) || 1;
+    const eRank = Number(out.end_rank) || sRank;
+    const start = Math.min(sRank, eRank);
+    const end = Math.max(sRank, eRank);
+    const rankIdStr = start === end
+        ? `${start}`
+        : Array.from({ length: end - start + 1 }, (_, i) => start + i).join('+');
+    return { rankIdStr, startRank: start, endRank: end };
+};
+
+// 순위 프리셋 객체에서 조합 목록 추출 (정확한 조합이 정의된 경우 반환, 내장 누적 패턴 보조 지원)
+const extractCombinationsFromRankPreset = (preset, fallbackValue = '') => {
+    const rawCombos = preset && typeof preset === 'object'
+        ? (Array.isArray(preset.combinations) && preset.combinations.length > 0
+            ? preset.combinations
+            : (Array.isArray(preset.rank_outputs) && preset.rank_outputs.length > 0
+                ? preset.rank_outputs
+                : (Array.isArray(preset.outputs) && preset.outputs.length > 0
+                    ? preset.outputs
+                    : (Array.isArray(preset.ranks) && preset.ranks.length > 0 ? preset.ranks : null))))
+        : null;
+
+    if (rawCombos) {
+        const specs = [];
+        rawCombos.forEach(entry => {
+            if (typeof entry === 'string' || typeof entry === 'number') {
+                const cleaned = String(entry).trim();
+                const nums = cleaned.split('+').map(s => Number(s.trim())).filter(n => !isNaN(n) && n > 0);
+                if (nums.length > 0) {
+                    specs.push({
+                        rankIdStr: nums.join('+'),
+                        startRank: Math.min(...nums),
+                        endRank: Math.max(...nums),
+                    });
+                }
+            } else if (Array.isArray(entry)) {
+                const nums = entry.map(Number).filter(n => !isNaN(n) && n > 0).sort((a, b) => a - b);
+                if (nums.length > 0) {
+                    specs.push({
+                        rankIdStr: nums.join('+'),
+                        startRank: nums[0],
+                        endRank: nums[nums.length - 1],
+                    });
+                }
+            } else if (entry && typeof entry === 'object') {
+                specs.push(parseRankOutputSpec(entry));
+            }
+        });
+        if (specs.length > 0) return specs;
+    }
+
+    // 내장 프리셋에 combinations가 생략되어 내려온 경우 이름 패턴("2순위 누적" ~ "10순위 누적") 보조 추론
+    const nameCandidates = [
+        preset && typeof preset === 'object' ? (preset.label ?? preset.name ?? preset.preset_name ?? '') : '',
+        preset && typeof preset === 'object' ? (preset.id ?? preset.preset_id ?? '') : '',
+        fallbackValue || ''
+    ].map(v => String(v || '').trim()).filter(Boolean);
+
+    for (const cand of nameCandidates) {
+        const cumMatch = cand.match(/^([1-9]|10)\s*순위\s*누적$/);
+        if (cumMatch) {
+            const maxN = Number(cumMatch[1]);
+            return Array.from({ length: maxN }, (_, k) => {
+                const end = k + 1;
+                const rankIdStr = end === 1 ? '1' : Array.from({ length: end }, (__, j) => j + 1).join('+');
+                return { rankIdStr, startRank: 1, endRank: end };
+            });
+        }
+    }
+
+    return null;
+};
+
+const findMatchingPreset = (presets, value) => {
+    if (!value || !Array.isArray(presets)) return null;
+    const target = String(value);
+    const targetTrimmed = target.trim();
+    const targetCompact = targetTrimmed.replace(/\s+/g, '');
+    return (
+        presets.find(p => {
+            if (!p || typeof p !== 'object') return String(p) === target || String(p).trim() === targetTrimmed;
+            const pId = String(p.id ?? p.preset_id ?? p.key ?? p.code ?? p.value ?? '');
+            const pName = String(p.label ?? p.name ?? p.preset_name ?? '');
+            return pId === target || pId.trim() === targetTrimmed || pName === target || pName.trim() === targetTrimmed;
+        }) ||
+        presets.find(p => {
+            if (!p || typeof p !== 'object') return String(p).replace(/\s+/g, '') === targetCompact;
+            const pId = String(p.id ?? p.preset_id ?? p.key ?? p.code ?? p.value ?? '').replace(/\s+/g, '');
+            const pName = String(p.label ?? p.name ?? p.preset_name ?? '').replace(/\s+/g, '');
+            return (pId && pId === targetCompact) || (pName && pName === targetCompact);
+        }) ||
+        null
+    );
+};
+
+// 순위 프리셋 변경 시 이전 프리셋의 rank_outputs(예: 3순위누적)가 남아 되돌아가는 문제 방지
+const syncRowOnPresetUpdate = (row, field, value, rankPresetsList) => {
+    const updated = { ...row, [field]: value };
+    if (field === 'rank_preset_name') {
+        updated._rank_preset_changed = true;
+        updated._manual_rank_outputs = false;
+        if (Array.isArray(updated.customized_fields) && updated.customized_fields.length > 0) {
+            updated.customized_fields = updated.customized_fields.filter(
+                f => f !== 'rank_outputs' && f !== 'rank_preset_id'
+            );
+        }
+        const effRecodedId = String(updated.recoded_var_id || '').trim();
+        if (!value) {
+            updated.rank_outputs = [];
+        } else {
+            const matchedPreset = findMatchingPreset(rankPresetsList, value);
+            const combos = extractCombinationsFromRankPreset(matchedPreset, value);
+            if (combos && effRecodedId) {
+                updated.rank_outputs = combos.map(spec => ({
+                    start_rank: spec.startRank,
+                    end_rank: spec.endRank,
+                    rank_output: spec.rankIdStr,
+                    recoded_var_id: `${effRecodedId}_(${spec.rankIdStr})`,
+                    parent_stub_id: effRecodedId,
+                    source_var_id: updated.source_var_id ?? null,
+                }));
+            } else {
+                // 프리셋 조합 정보가 프론트에 없으면 빈 배열로 비워 이전 프리셋(3순위누적 등) 출력이 전송되지 않도록 함
+                updated.rank_outputs = [];
+            }
+        }
+    } else if (field === 'scale_preset_name' || field === 'group_preset_name' || field === 'stat_summary') {
+        if (Array.isArray(updated.customized_fields) && updated.customized_fields.length > 0) {
+            updated.customized_fields = updated.customized_fields.filter(f => f !== 'info');
+        }
+    }
+    return updated;
+};
+
 // --- 공통 컴포넌트: 프리셋 드롭다운 셀 ---
 const PresetDropdownCell = React.memo(({ field, dataItem, presets, onChange }) => {
     const [show, setShow] = useState(false);
@@ -1314,15 +1576,24 @@ const PresetDropdownCell = React.memo(({ field, dataItem, presets, onChange }) =
         const list = [{ text: "미설정", id: "" }];
         if (presets && Array.isArray(presets)) {
             presets.forEach(p => {
-                const text = typeof p === 'object' ? (p.label || p.name || p.id || 'Unknown') : p;
-                const id = typeof p === 'object' ? (p.id || p.value || text) : p;
+                const text = typeof p === 'object' ? (p.label ?? p.name ?? p.preset_name ?? p.id ?? p.preset_id ?? 'Unknown') : p;
+                const id = typeof p === 'object' ? (p.id ?? p.preset_id ?? p.key ?? p.code ?? p.value ?? text) : p;
                 list.push({ text: String(text), id: String(id) });
             });
         }
         return list;
     }, [presets]);
 
-    const selectedItem = options.find(o => o.id === String(val) || o.text === String(val)) || options[0];
+    const valStr = String(val ?? '');
+    const valTrimmed = valStr.trim();
+    const valCompact = valTrimmed.replace(/\s+/g, '');
+    const selectedItem =
+        options.find(o => o.id === valStr || o.text === valStr) ||
+        (valTrimmed
+            ? (options.find(o => o.id.trim() === valTrimmed || o.text.trim() === valTrimmed) ||
+                options.find(o => o.id && (o.id.replace(/\s+/g, '') === valCompact || o.text.replace(/\s+/g, '') === valCompact)))
+            : null) ||
+        options[0];
     const displayText = selectedItem && selectedItem.id ? selectedItem.text : '';
 
     const SELECTABLE_FIELDS = ['x_info', 'group_preset_name', 'scale_preset_name', 'rank_preset_name'];
@@ -1628,7 +1899,7 @@ const DpRequestTableStep = forwardRef(({ onUnsavedChange, onRefresh }, ref) => {
     const loadingSpinner = useContext(loadingSpinnerContext);
     const modal = useContext(modalContext);
     const auth = useSelector((store) => store.auth);
-    const { getRecodedOverview, saveRecodedOverview, getTableDetail, getBannerDetail, reapplyPreset } = DpRequestPageApi();
+    const { getRecodedOverview, saveRecodedOverview, getTableDetail, getBannerDetail, getBaseVariableList, reapplyPreset } = DpRequestPageApi();
 
     // 문항리스트 뷰어 새창 열기
     const handleOpenQuestionsInfo = useCallback(() => {
@@ -1707,6 +1978,9 @@ const DpRequestTableStep = forwardRef(({ onUnsavedChange, onRefresh }, ref) => {
     const [rankPresets, setRankPresets] = useState([]);
     const [groupPresets, setGroupPresets] = useState([]);
     const [statPresets, setStatPresets] = useState([]);
+    if (rankPresets && rankPresets.length > 0) {
+        latestRankPresetsCache = rankPresets;
+    }
 
     const [selectedStubForModal, setSelectedStubForModal] = useState(null);
 
@@ -1894,27 +2168,65 @@ const DpRequestTableStep = forwardRef(({ onUnsavedChange, onRefresh }, ref) => {
             const response = await getRecodedOverview.mutateAsync(payload);
             const resultData = response?.data?.resultjson || response?.resultjson || response || {};
 
-            const updatePresets = (data, setter) => {
-                setter(Array.isArray(data) ? data : (typeof data === 'object' ? Object.values(data) : []));
-            };
-            updatePresets(resultData.presets?.scale || [], setScalePresets);
-            updatePresets(resultData.presets?.rank || [], setRankPresets);
-            updatePresets(resultData.presets?.group || [], setGroupPresets);
-            updatePresets(resultData.presets?.stat || [], setStatPresets);
+            let scalePresetList = normalizePresetList(resultData.presets?.scale || []);
+            let rankPresetList = normalizePresetList(resultData.presets?.rank || []);
+            let groupPresetList = normalizePresetList(resultData.presets?.group || []);
+            const statPresetList = normalizePresetList(resultData.presets?.stat || []);
 
             let formattedBanners = [];
             try {
-                // banner/detail은 banner_ids만 내려줌 → table/detail에서 label 보충
-                const [bannerRes, tableRes] = await Promise.all([
+                // banner/detail은 banner_ids만 내려줌 → table/detail에서 label·프리셋 조합 보충 + 실제 base_variables 목록 동기화
+                const [bannerRes, tableRes, baseListRes] = await Promise.all([
                     getBannerDetail.mutateAsync({ pageid: pageId, user }),
-                    getTableDetail.mutateAsync({ pageid: pageId, user })
+                    getTableDetail.mutateAsync({ pageid: pageId, user }),
+                    getBaseVariableList.mutateAsync({ pageid: pageId, user }).catch(() => null)
                 ]);
+                const tableDetailJson = tableRes?.resultjson || tableRes?.data?.resultjson || {};
+                scalePresetList = normalizePresetList(resultData.presets?.scale || [], tableDetailJson.scale_presets || []);
+                rankPresetList = normalizePresetList(resultData.presets?.rank || [], tableDetailJson.rank_presets || []);
+                groupPresetList = normalizePresetList(resultData.presets?.group || [], tableDetailJson.group_presets || []);
+
                 const bannerIds = bannerRes?.resultjson?.banner_ids || bannerRes?.data?.resultjson?.banner_ids || [];
-                const recodedVars = tableRes?.resultjson?.recoded_variables || tableRes?.data?.resultjson?.recoded_variables || {};
+                const recodedVars = tableDetailJson.recoded_variables || {};
                 const recodesArr = Array.isArray(recodedVars)
                     ? recodedVars
                     : Object.entries(recodedVars).map(([key, val]) => ({ id: val.id || key, ...val }));
-                const baseVarsForName = tableRes?.resultjson?.base_variables || tableRes?.data?.resultjson?.base_variables || {};
+                const baseVarsForName = tableDetailJson.base_variables || {};
+
+                const nextBaseVarIds = new Set();
+                const baseListJson = baseListRes?.resultjson || baseListRes?.data?.resultjson;
+                if (Array.isArray(baseListJson)) {
+                    baseListJson.forEach(bv => {
+                        if (bv && String(bv.recoded_type ?? '').toLowerCase() !== 'computed') {
+                            addBaseVarIdToSet(nextBaseVarIds, bv.id ?? bv.name);
+                        }
+                    });
+                } else if (baseListJson && typeof baseListJson === 'object') {
+                    Object.entries(baseListJson).forEach(([k, bv]) => {
+                        if (k === 'count' || k === 'first') return;
+                        if (String(bv?.recoded_type ?? '').toLowerCase() !== 'computed') {
+                            addBaseVarIdToSet(nextBaseVarIds, k);
+                            if (bv && typeof bv === 'object' && bv.id) addBaseVarIdToSet(nextBaseVarIds, bv.id);
+                        }
+                    });
+                } else if (Array.isArray(baseVarsForName)) {
+                    baseVarsForName.forEach(bv => {
+                        if (bv && String(bv.recoded_type ?? '').toLowerCase() !== 'computed') {
+                            addBaseVarIdToSet(nextBaseVarIds, bv.id ?? bv.name);
+                        }
+                    });
+                } else if (baseVarsForName && typeof baseVarsForName === 'object') {
+                    Object.entries(baseVarsForName).forEach(([k, bv]) => {
+                        if (String(bv?.recoded_type ?? '').toLowerCase() !== 'computed') {
+                            addBaseVarIdToSet(nextBaseVarIds, k);
+                            if (bv && typeof bv === 'object' && bv.id) addBaseVarIdToSet(nextBaseVarIds, bv.id);
+                        }
+                    });
+                }
+                if (nextBaseVarIds.size > 0) {
+                    latestBaseVarIdsByPage.set(String(pageId), nextBaseVarIds);
+                }
+
                 setDisplayNameMap(buildDisplayNameMap(baseVarsForName, recodedVars));
 
                 if (bannerIds.length > 0) {
@@ -1930,6 +2242,12 @@ const DpRequestTableStep = forwardRef(({ onUnsavedChange, onRefresh }, ref) => {
                 }
                 setBanners(formattedBanners);
             } catch (e) { console.error('Failed to fetch banners', e); }
+
+            setScalePresets(scalePresetList);
+            setRankPresets(rankPresetList);
+            latestRankPresetsCache = rankPresetList;
+            setGroupPresets(groupPresetList);
+            setStatPresets(statPresetList);
 
             const stubItems = resultData.stub_grid_items || [];
             const summaryFolders = resultData.summary_folders || [];
@@ -2034,7 +2352,6 @@ const DpRequestTableStep = forwardRef(({ onUnsavedChange, onRefresh }, ref) => {
                     _row_id: `row_${Date.now()}_${Math.random()}`,
                     _is_custom: item._is_custom || false,
                     is_hidden: hiddenIds.includes(item.source_var_id || (() => {
-                        const vObj = variablesMap[item.recoded_var_id] || {};
                         let sid = item.source_var_id || item.recoded_var_id;
                         if (isRankParent && String(sid).endsWith('_stub')) return String(sid).replace(/_stub$/, '');
                         return sid;
@@ -2058,10 +2375,15 @@ const DpRequestTableStep = forwardRef(({ onUnsavedChange, onRefresh }, ref) => {
                         if (!b && formattedBanners.length > 0) return formattedBanners[0].id;
                         return b;
                     })(),
-                    stat_summary: item.stat_preset_id === 'default_double' ? '' : (item.stat_preset_id || ''),
-                    scale_preset_name: item.scale_preset_id === 'default_double' ? '' : (item.scale_preset_id || ''),
-                    rank_preset_name: item.rank_preset_id || '',
-                    group_preset_name: item.group_preset_id || '',
+                    stat_summary: (item.stat_preset_id || v.stat_preset_id) === 'default_double' ? '' : (item.stat_preset_id || v.stat_preset_id || ''),
+                    scale_preset_name: (item.scale_preset_id || v.scale_preset_id) === 'default_double' ? '' : (item.scale_preset_id || v.scale_preset_id || ''),
+                    rank_preset_name: (() => {
+                        const rawRankPreset = item.rank_preset_id || v.rank_preset_id || '';
+                        if (!rawRankPreset) return '';
+                        const matched = findMatchingPreset(rankPresetList, rawRankPreset);
+                        return matched?.id ? String(matched.id) : String(rawRankPreset);
+                    })(),
+                    group_preset_name: item.group_preset_id || v.group_preset_id || '',
                     info: infoArray,
                     sort_mode: item.sort_mode ?? v.sort_mode ?? null,
                     customized_fields: Array.isArray(item.customized_fields) ? item.customized_fields : (Array.isArray(v.customized_fields) ? v.customized_fields : []),
@@ -2132,6 +2454,7 @@ const DpRequestTableStep = forwardRef(({ onUnsavedChange, onRefresh }, ref) => {
 
             setStubs(sorted);
             setOriginalStubs(sorted);
+            setModifiedPresetIds(new Set());
             history.reset(sorted);
             if (onUnsavedChange) onUnsavedChange(false);
         } catch (err) {
@@ -2178,45 +2501,54 @@ const DpRequestTableStep = forwardRef(({ onUnsavedChange, onRefresh }, ref) => {
         const isPresetModified = PRESET_FIELDS.includes(field);
 
         if (stubDragSelectedIds.size > 1 && stubDragSelectedIds.has(String(item._row_id))) {
-            setStubs(prev => prev.map(s => {
-                if (stubDragSelectedIds.has(String(s._row_id))) {
-                    if (field === 'group_preset_name' && !canUseGroupPreset(s.var_type)) return s;
-                    if (field === 'stat_summary' && !canUseStatPreset(s.var_type)) return s;
-                    if (field === 'scale_preset_name' && !canUseScalePreset(s.var_type)) return s;
-                    if (field === 'rank_preset_name' && !canUseRankPreset(s.var_type)) return s;
+            setStubs(prev => {
+                const changedVarIds = [];
+                const nextStubs = prev.map(s => {
+                    if (stubDragSelectedIds.has(String(s._row_id))) {
+                        if (field === 'group_preset_name' && !canUseGroupPreset(s.var_type)) return s;
+                        if (field === 'stat_summary' && !canUseStatPreset(s.var_type)) return s;
+                        if (field === 'scale_preset_name' && !canUseScalePreset(s.var_type)) return s;
+                        if (field === 'rank_preset_name' && !canUseRankPreset(s.var_type)) return s;
 
-                    let updated = { ...s };
-                    if (field !== 'recoded_var_id') {
-                        if (updated[field] !== value) {
-                            updated[field] = value;
-                            if (isPresetModified) {
-                                setModifiedPresetIds(old => new Set(old).add(updated.recoded_var_id));
+                        if (field !== 'recoded_var_id' && s[field] !== value) {
+                            const updated = syncRowOnPresetUpdate(s, field, value, latestRankPresetsCache);
+                            if (isPresetModified && updated.recoded_var_id) {
+                                changedVarIds.push(updated.recoded_var_id);
                             }
+                            return updated;
                         }
+                        return s;
                     }
-                    return updated;
+                    return s;
+                });
+                if (changedVarIds.length > 0) {
+                    setModifiedPresetIds(old => {
+                        const next = new Set(old);
+                        changedVarIds.forEach(id => next.add(id));
+                        return next;
+                    });
                 }
-                return s;
-            }));
+                return nextStubs;
+            });
         } else {
+            if (isPresetModified && item[field] !== value && item.recoded_var_id) {
+                setModifiedPresetIds(old => new Set(old).add(item.recoded_var_id));
+            }
             setStubs(prev => prev.map(s => {
                 if (s._row_id === targetId) {
                     if (field === 'recoded_var_id') return s; // 변수 컬럼 편집 불가
-                    if (s[field] !== value && isPresetModified) {
-                        setModifiedPresetIds(old => new Set(old).add(s.recoded_var_id));
-                    }
-                    let updated = { ...s, [field]: value };
+                    if (s[field] === value) return s;
+                    let updated = syncRowOnPresetUpdate(s, field, value, latestRankPresetsCache);
                     if (field === 'recoded_var_id' && updated.rank_outputs && Array.isArray(updated.rank_outputs)) {
                         updated.rank_outputs = updated.rank_outputs.map(out => {
-                            const sRank = out.start_rank || 1;
-                            const eRank = out.end_rank || 1;
-                            let rankIdStr = `${sRank}`;
-                            if (sRank !== eRank) {
-                                const start = Math.min(sRank, eRank);
-                                const end = Math.max(sRank, eRank);
-                                rankIdStr = Array.from({ length: end - start + 1 }, (_, i) => start + i).join('+');
-                            }
-                            return { ...out, recoded_var_id: `${value}_(${rankIdStr})` };
+                            const { rankIdStr, startRank, endRank } = parseRankOutputSpec(out);
+                            return {
+                                ...out,
+                                start_rank: startRank,
+                                end_rank: endRank,
+                                rank_output: rankIdStr,
+                                recoded_var_id: `${value}_(${rankIdStr})`
+                            };
                         });
                     }
                     return updated;
@@ -2323,16 +2655,12 @@ const DpRequestTableStep = forwardRef(({ onUnsavedChange, onRefresh }, ref) => {
             // rank_outputs가 있다면 복사본에 맞게 recoded_var_id 변경
             if (newRow.rank_outputs && Array.isArray(newRow.rank_outputs)) {
                 newRow.rank_outputs = newRow.rank_outputs.map(out => {
-                    const sRank = out.start_rank || 1;
-                    const eRank = out.end_rank || 1;
-                    let rankIdStr = `${sRank}`;
-                    if (sRank !== eRank) {
-                        const start = Math.min(sRank, eRank);
-                        const end = Math.max(sRank, eRank);
-                        rankIdStr = Array.from({ length: end - start + 1 }, (_, i) => start + i).join('+');
-                    }
+                    const { rankIdStr, startRank, endRank } = parseRankOutputSpec(out);
                     return {
                         ...out,
+                        start_rank: startRank,
+                        end_rank: endRank,
+                        rank_output: rankIdStr,
                         recoded_var_id: `${newRecodedId}_(${rankIdStr})`,
                         parent_stub_id: newRecodedId,
                         source_var_id: target.source_var_id
@@ -2405,10 +2733,44 @@ const DpRequestTableStep = forwardRef(({ onUnsavedChange, onRefresh }, ref) => {
             return false;
         }
 
+        // HMR 등으로 해당 pageId의 base_variables 캐시가 비어 있는 상태에서 바로 저장을 누른 경우 즉시 보충
+        let pageBaseVarSet = latestBaseVarIdsByPage.get(String(pageId));
+        if (!pageBaseVarSet || pageBaseVarSet.size === 0) {
+            try {
+                const baseListRes = await getBaseVariableList.mutateAsync({ pageid: pageId, user }).catch(() => null);
+                const baseListJson = baseListRes?.resultjson || baseListRes?.data?.resultjson;
+                const nextBase = new Set();
+                if (Array.isArray(baseListJson)) {
+                    baseListJson.forEach(bv => {
+                        if (bv && String(bv.recoded_type ?? '').toLowerCase() !== 'computed') {
+                            addBaseVarIdToSet(nextBase, bv.id ?? bv.name);
+                        }
+                    });
+                } else if (baseListJson && typeof baseListJson === 'object') {
+                    Object.entries(baseListJson).forEach(([k, bv]) => {
+                        if (k === 'count' || k === 'first') return;
+                        if (String(bv?.recoded_type ?? '').toLowerCase() !== 'computed') {
+                            addBaseVarIdToSet(nextBase, k);
+                            if (bv && typeof bv === 'object' && bv.id) addBaseVarIdToSet(nextBase, bv.id);
+                        }
+                    });
+                }
+                if (nextBase.size > 0) {
+                    latestBaseVarIdsByPage.set(String(pageId), nextBase);
+                    pageBaseVarSet = nextBase;
+                }
+            } catch (e) {
+                console.error('Failed to preflight base variable list', e);
+            }
+        }
+
         // 2. 저장용 데이터 구성 (stubs -> dp_request_recoded_items & variables)
         const stubItems = [];
         const summaryFolders = [];
         const variablesMap = {};
+        const origStubMap = new Map((originalStubs || []).map(o => [String(o.recoded_var_id || '').trim(), o]));
+        const presetChangedVarIds = new Set(modifiedPresetIds);
+        const resolvedRankOutputsByParent = new Map();
 
         for (const stub of stubs) {
             // summary 타입은 summary_folders로 분리
@@ -2438,10 +2800,33 @@ const DpRequestTableStep = forwardRef(({ onUnsavedChange, onRefresh }, ref) => {
             effRecodedId = stub.recoded_var_id.trim();
             effSourceId = stub.source_var_id ?? null;
 
-            const isRankParent = stub.var_type === 'rank' || stub.var_type === 'multi' || stub.var_type === 'minrank' || stub.var_type === 'maxrank';
+            const rawRankType = stub.var_type === 'rank' || stub.var_type === 'multi' || stub.var_type === 'minrank' || stub.var_type === 'maxrank';
+            const hasKnownBaseVars = Boolean(pageBaseVarSet && pageBaseVarSet.size > 0);
+            const candidateBaseId = effSourceId || (effRecodedId.endsWith('_stub') ? effRecodedId.replace(/_stub$/, '') : null);
+            const isExplicitCustomStub = Boolean(
+                stub.var_type === 'custom' ||
+                effRecodedId.startsWith('custom_') ||
+                stub._is_custom ||
+                stub._origin === 'copied' ||
+                effRecodedId.includes('_copy_')
+            );
+            const isCandidateMissingFromBase = Boolean(
+                !isExplicitCustomStub &&
+                hasKnownBaseVars &&
+                candidateBaseId &&
+                !hasBaseVarIdInSet(pageBaseVarSet, candidateBaseId)
+            );
 
-            // 커스텀 스터브 및 복제된 스터브는 원본 변수가 없어야 함 (에러 방지). 단, rank 계열은 제외 (백엔드 필수 검증)
-            const isCustomLike = !isRankParent && (stub.var_type === 'custom' || effRecodedId.startsWith('custom_stub_') || stub._is_custom || stub._origin === 'copied');
+            // base_variables에 존재하지 않는 ADD_Q* 등 파생/삭제 문항은 custom 스터브로 안전 저장 (703 에러 방지)
+            const isNonBaseComputedStub = isCandidateMissingFromBase;
+            if (isNonBaseComputedStub) {
+                presetChangedVarIds.delete(effRecodedId);
+            }
+            const isRankParent = rawRankType && !isNonBaseComputedStub;
+            const isMissingFromBaseVars = Boolean(isNonBaseComputedStub || (effSourceId && (effSourceId === effRecodedId || (hasKnownBaseVars && !hasBaseVarIdInSet(pageBaseVarSet, effSourceId)))));
+
+            // 커스텀 스터브, 복제된 스터브, 또는 base_variables에 존재하지 않는 파생 변수 기반 스터브는 source_var_id 제거
+            const isCustomLike = isMissingFromBaseVars || !effSourceId || (!isRankParent && (stub.var_type === 'custom' || effRecodedId.startsWith('custom_stub_') || stub._is_custom || stub._origin === 'copied'));
             if (isCustomLike) {
                 effSourceId = null;
             }
@@ -2530,92 +2915,131 @@ const DpRequestTableStep = forwardRef(({ onUnsavedChange, onRefresh }, ref) => {
                 });
             }
 
+            const origStub = origStubMap.get(effRecodedId);
+            const isRankPresetChanged = !isCustomLike && Boolean(
+                stub._rank_preset_changed ||
+                (origStub && String(origStub.rank_preset_name || '').trim() !== String(stub.rank_preset_name || '').trim())
+            );
+            const isScaleOrGroupOrStatChanged = !isCustomLike && Boolean(
+                origStub && (
+                    String(origStub.scale_preset_name || '').trim() !== String(stub.scale_preset_name || '').trim() ||
+                    String(origStub.group_preset_name || '').trim() !== String(stub.group_preset_name || '').trim() ||
+                    String(origStub.stat_summary || '').trim() !== String(stub.stat_summary || '').trim()
+                )
+            );
+            const isAnyPresetChanged = !isCustomLike && Boolean(
+                presetChangedVarIds.has(effRecodedId) ||
+                isRankPresetChanged ||
+                isScaleOrGroupOrStatChanged
+            );
+            if (isAnyPresetChanged) {
+                presetChangedVarIds.add(effRecodedId);
+            }
+
             let finalRankOutputs = undefined;
-            if (isRankParent && stub.rank_outputs && Array.isArray(stub.rank_outputs)) {
-                const outputById = new Map();
-                stub.rank_outputs.forEach(out => {
-                    const sRank = out.start_rank || 1;
-                    const eRank = out.end_rank || 1;
-                    let rankIdStr = `${sRank}`;
-                    if (sRank !== eRank) {
-                        const start = Math.min(sRank, eRank);
-                        const end = Math.max(sRank, eRank);
-                        rankIdStr = Array.from({ length: end - start + 1 }, (_, i) => start + i).join('+');
+            if (isRankParent) {
+                if (isRankPresetChanged && !stub._manual_rank_outputs) {
+                    if (!stub.rank_preset_name) {
+                        finalRankOutputs = [];
+                    } else {
+                        // 프리셋이 변경된 경우 이전 프리셋(3순위누적 등)의 rank_outputs를 보내지 않고 백엔드가 새 rank_preset_id 기준으로 생성하도록 위임
+                        finalRankOutputs = undefined;
                     }
-                    const childId = `${effRecodedId}_(${rankIdStr})`;
-                    if (!outputById.has(childId)) {
-                        outputById.set(childId, {
-                            ...out,
-                            rank_output: rankIdStr,
-                            recoded_var_id: childId,
-                            parent_stub_id: effRecodedId,
-                            source_var_id: effSourceId
-                        });
-                    }
-                });
-                finalRankOutputs = Array.from(outputById.values());
+                } else if (stub.rank_outputs && Array.isArray(stub.rank_outputs) && stub.rank_outputs.length > 0) {
+                    const outputById = new Map();
+                    stub.rank_outputs.forEach(out => {
+                        const { rankIdStr, startRank, endRank } = parseRankOutputSpec(out);
+                        const childId = `${effRecodedId}_(${rankIdStr})`;
+                        if (!outputById.has(childId)) {
+                            const cleanedOut = { ...out };
+                            delete cleanedOut._manual_range;
+                            outputById.set(childId, {
+                                ...cleanedOut,
+                                start_rank: startRank,
+                                end_rank: endRank,
+                                rank_output: rankIdStr,
+                                recoded_var_id: childId,
+                                parent_stub_id: effRecodedId,
+                                source_var_id: effSourceId
+                            });
+                        }
+                    });
+                    finalRankOutputs = Array.from(outputById.values());
+                } else if (Array.isArray(stub.rank_outputs) && stub.rank_outputs.length === 0 && !stub.rank_preset_name) {
+                    finalRankOutputs = [];
+                }
+            }
+            resolvedRankOutputsByParent.set(effRecodedId, finalRankOutputs);
+
+            let effectiveCustomizedFields = Array.isArray(stub.customized_fields) ? [...stub.customized_fields] : [];
+            if (isRankPresetChanged && !stub._manual_rank_outputs) {
+                effectiveCustomizedFields = effectiveCustomizedFields.filter(
+                    f => f !== 'rank_outputs' && f !== 'rank_preset_id'
+                );
+            }
+            if (isScaleOrGroupOrStatChanged) {
+                effectiveCustomizedFields = effectiveCustomizedFields.filter(f => f !== 'info');
             }
 
             // 2) variables: 상세 속성 전체 (info는 base 포함 전체)
+            const effectiveVarType = isNonBaseComputedStub ? 'custom' : (stub.var_type || 'single');
             variablesMap[effRecodedId] = {
                 id: effRecodedId,
                 source_var_id: effSourceId,
                 label: stub.var_label || '',
-                type: stub.var_type || 'single',
+                type: effectiveVarType,
                 stub_kind: isCustomLike ? 'custom' : 'source_based',
                 variable_role: 'stub',
                 managed_by: 'recoded_editor',
                 metadata_status: 'explicit',
-                scale_preset_id: stub.scale_preset_name || null,
-                rank_preset_id: stub.rank_preset_name || null,
-                group_preset_id: stub.group_preset_name || null,
-                stat_preset_id: stub.stat_summary || null,
+                scale_preset_id: isNonBaseComputedStub ? null : (stub.scale_preset_name || null),
+                rank_preset_id: isRankParent ? (stub.rank_preset_name || null) : null,
+                group_preset_id: isNonBaseComputedStub ? null : (stub.group_preset_name || null),
+                stat_preset_id: isNonBaseComputedStub ? null : (stub.stat_summary || null),
                 condition: filterExp || null,
                 banner: bannerArr,
                 info: infoArray ? infoArray.filter(opt => !isRankParent || opt.type !== 'rank') : undefined,
                 sort_mode: stub.sort_mode && stub.sort_mode !== 'none' ? stub.sort_mode : null,
-                customized_fields: Array.isArray(stub.customized_fields) ? stub.customized_fields : [],
-                ...(finalRankOutputs ? { rank_outputs: finalRankOutputs } : {})
+                customized_fields: effectiveCustomizedFields,
+                ...(isRankParent && finalRankOutputs !== undefined ? { rank_outputs: finalRankOutputs } : {})
             };
         }
 
-        // 3. 삭제될 ID 추출 (원본에 있었지만 현재는 없는 recoded_var_id)
-        // -> 이젠 삭제 개념이 없고 숨김 처리로 관리하므로 delete_ids는 빈 배열로 전송
+        // 3. 삭제될 ID 추출 (이젠 삭제 개념이 없고 숨김 처리로 관리하므로 delete_ids는 빈 배열로 전송)
         const deletedIds = [];
 
-        // 숨김 처리된 스터브들의 source_var_id를 hidden_stub_base_var_ids로 수집
+        // 숨김 처리된 스터브들의 source_var_id를 hidden_stub_base_var_ids로 수집 (base_variables에 존재하는 ID만)
         const hiddenStubBaseVarIds = [];
+        const hasKnownBaseVarsForHidden = Boolean(pageBaseVarSet && pageBaseVarSet.size > 0);
         stubs.forEach(s => {
-            if (s.is_hidden && s.source_var_id) {
+            if (s.is_hidden && s.source_var_id && (!hasKnownBaseVarsForHidden || hasBaseVarIdInSet(pageBaseVarSet, s.source_var_id))) {
                 hiddenStubBaseVarIds.push(s.source_var_id);
             }
         });
 
         // 4. 현재 순서 배열 (order_ids)
-        // 자식 rank item도 순서에 명시적으로 추가해야 합니다.
+        // 자식 rank item도 순서에 명시적으로 추가해야 합니다. (이전 프리셋의 잔여 child ID가 포함되지 않도록 확정된 finalRankOutputs 기준 사용)
         const orderIds = [];
         for (const s of stubs) {
             if (s.recoded_var_id) {
                 const effRecodedId = s.recoded_var_id.trim();
                 orderIds.push(effRecodedId);
 
-                const isRankParent = s.var_type === 'rank' || s.var_type === 'multi' || s.var_type === 'minrank' || s.var_type === 'maxrank';
-                if (isRankParent && s.rank_outputs && Array.isArray(s.rank_outputs)) {
-                    s.rank_outputs.forEach(out => {
-                        const sRank = out.start_rank || 1;
-                        const eRank = out.end_rank || 1;
-                        let rankIdStr = `${sRank}`;
-                        if (sRank !== eRank) {
-                            const start = Math.min(sRank, eRank);
-                            const end = Math.max(sRank, eRank);
-                            rankIdStr = Array.from({ length: end - start + 1 }, (_, i) => start + i).join('+');
-                        }
+                const effectiveOutputs = resolvedRankOutputsByParent.get(effRecodedId);
+                if (Array.isArray(effectiveOutputs) && effectiveOutputs.length > 0) {
+                    effectiveOutputs.forEach(out => {
+                        const { rankIdStr } = parseRankOutputSpec(out);
                         const childId = `${effRecodedId}_(${rankIdStr})`;
                         orderIds.push(childId);
                     });
                 }
             }
         }
+
+        const effectiveForceReapplyIds = Array.from(new Set([
+            ...(Array.isArray(forceReapplyIds) ? forceReapplyIds : []),
+            ...presetChangedVarIds
+        ]));
 
         const requestData = {
             pageid: pageId,
@@ -2626,7 +3050,7 @@ const DpRequestTableStep = forwardRef(({ onUnsavedChange, onRefresh }, ref) => {
             delete_ids: deletedIds,
             hidden_stub_base_var_ids: hiddenStubBaseVarIds,
             variables: variablesMap,
-            force_reapply_preset_ids: forceReapplyIds,
+            force_reapply_preset_ids: effectiveForceReapplyIds,
             auto_recode: true,
             auto_generate_summary: false,
             reset_to_default: false
@@ -2666,7 +3090,7 @@ const DpRequestTableStep = forwardRef(({ onUnsavedChange, onRefresh }, ref) => {
                     }
                 }
 
-                let idsToReapply = Array.from(modifiedPresetIds);
+                let idsToReapply = Array.from(presetChangedVarIds);
                 if (payload.created_custom_stubs && Array.isArray(payload.created_custom_stubs)) {
                     const idMap = {};
                     payload.created_custom_stubs.forEach(mapping => {
@@ -2683,7 +3107,7 @@ const DpRequestTableStep = forwardRef(({ onUnsavedChange, onRefresh }, ref) => {
                         user: user,
                         recoded_var_ids: idsToReapply
                     });
-                    if (String(reapplyResult?.success) === '777') {
+                    if (String(reapplyResult?.success ?? reapplyResult?.data?.success) === '777' || reapplyResult?.status === 'success') {
                         setModifiedPresetIds(new Set());
                     } else {
                         console.error('Failed to reapply presets:', reapplyResult);
@@ -2693,12 +3117,12 @@ const DpRequestTableStep = forwardRef(({ onUnsavedChange, onRefresh }, ref) => {
                 await fetchOverview(); // 저장 후 목록 최신화
                 isSuccess = true;
             } else {
-                modal.showAlert('오류', '저장 처리에 실패했습니다.');
+                modal.showAlert('오류', result?.message || result?.Message || '저장 처리에 실패했습니다.');
                 return false;
             }
         } catch (err) {
             console.error(err);
-            modal.showAlert('오류', '저장 중 서버 오류가 발생했습니다.');
+            modal.showAlert('오류', err?.response?.data?.message || err?.message || '저장 중 서버 오류가 발생했습니다.');
             return false;
         } finally {
             loadingSpinner.hide();
@@ -2715,6 +3139,12 @@ const DpRequestTableStep = forwardRef(({ onUnsavedChange, onRefresh }, ref) => {
 
 
 
+
+    if (typeof window !== 'undefined') {
+        window.__dpTableStepActions = {
+            save: async () => await handleSave()
+        };
+    }
 
     return (
         <TableStepContext.Provider value={{ stubs, setStubs, onUnsavedChange }}>
@@ -3099,6 +3529,11 @@ const DpRequestTableStep = forwardRef(({ onUnsavedChange, onRefresh }, ref) => {
                             // info가 수동 변경되었는지 비교 → customized_fields에 "info" 추가 (프리셋 자동 덮어쓰기 방지)
                             const pickCompare = (arr) => JSON.stringify((arr || []).map(o => [o.label || '', o.logic || '', o.type || '', o.row_role || '', o.value ?? null, !!o.bottom_pinned, o.bottom_order ?? null, o.hide || null, o.line || '', o.color || null, o.prefix || null, o.postfix || null, o.round ?? null, o.label2 || '', o.label3 || '', o.target_var || null]));
                             const infoChanged = pickCompare(selectedStubForModal?.info) !== pickCompare(normalizedRules);
+                            const pickRankCompare = (arr) => JSON.stringify((arr || []).map(o => {
+                                const spec = parseRankOutputSpec(o);
+                                return [spec.rankIdStr, o.banner || '', !!o.hide];
+                            }));
+                            const rankOutputsChanged = rankOutputs ? (pickRankCompare(selectedStubForModal?.rank_outputs) !== pickRankCompare(rankOutputs)) : false;
                             // 해당 stub의 info 및 rank_outputs 업데이트
                             setStubs(prev => prev.map(s => {
                                 if (s.recoded_var_id === selectedStubForModal?.recoded_var_id) {
@@ -3109,7 +3544,8 @@ const DpRequestTableStep = forwardRef(({ onUnsavedChange, onRefresh }, ref) => {
                                         sort_mode: sortMode,
                                         ...(infoChanged ? { customized_fields: Array.from(new Set([...(Array.isArray(s.customized_fields) ? s.customized_fields : []), 'info'])) } : {}),
                                         ...(baseRule && baseRule.logic !== undefined ? { condition: baseRule.logic } : {}),
-                                        ...(rankOutputs ? { rank_outputs: rankOutputs } : {})
+                                        ...(rankOutputs ? { rank_outputs: rankOutputs } : {}),
+                                        ...(rankOutputsChanged ? { _manual_rank_outputs: true } : {})
                                     };
                                 }
                                 return s;

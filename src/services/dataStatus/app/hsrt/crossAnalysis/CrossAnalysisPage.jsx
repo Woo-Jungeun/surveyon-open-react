@@ -1657,6 +1657,9 @@ const CrossAnalysisPage = forwardRef(({ onUnsavedChange }, ref) => {
     const [toast, setToast] = useState({ show: false, message: '' });
     const [isSnapshotModalOpen, setIsSnapshotModalOpen] = useState(false);
     const [isExcelModalOpen, setIsExcelModalOpen] = useState(false); // 엑셀 다운로드 확인 모달 열림 여부
+    const [isExcelDropdownOpen, setIsExcelDropdownOpen] = useState(false); // 엑셀 다운로드 시트 모드 드롭다운 열림 여부
+    const [excelSheetMode, setExcelSheetMode] = useState('single'); // 'single' | 'per_question'
+    const excelDropdownRef = useRef(null);
     const [snapshotLabel, setSnapshotLabel] = useState('');
     const [snapshotMemo, setSnapshotMemo] = useState('');
     const isHistoryAction = useRef(false);
@@ -1882,6 +1885,17 @@ const CrossAnalysisPage = forwardRef(({ onUnsavedChange }, ref) => {
             document.removeEventListener('mousedown', handleClickOutside);
         };
     }, [isDisplaySettingsOpen]);
+
+    useEffect(() => {
+        if (!isExcelDropdownOpen) return;
+        const handleClickOutsideExcel = (event) => {
+            if (excelDropdownRef.current && !excelDropdownRef.current.contains(event.target)) {
+                setIsExcelDropdownOpen(false);
+            }
+        };
+        document.addEventListener('mousedown', handleClickOutsideExcel);
+        return () => document.removeEventListener('mousedown', handleClickOutsideExcel);
+    }, [isExcelDropdownOpen]);
 
     const handleTogglePopup = () => {
         if (!isFilterOpen) {
@@ -3025,10 +3039,14 @@ const CrossAnalysisPage = forwardRef(({ onUnsavedChange }, ref) => {
         };
     }, [filteredBanners, banners]);
 
-    const handleExcelExport = async () => {
+    const handleExcelExport = async (modeOverride) => {
         const pageId = sessionStorage.getItem('pageId');
         const user = auth?.user?.userId;
         if (!pageId || !user) return;
+
+        const resolvedSheetMode = modeOverride === 'per_question' || modeOverride === 'single'
+            ? modeOverride
+            : (excelSheetMode || 'single');
 
         try {
             loadingSpinner.show();
@@ -3037,6 +3055,7 @@ const CrossAnalysisPage = forwardRef(({ onUnsavedChange }, ref) => {
             const requestData = {
                 pageid: pageId,
                 user: user,
+                sheet_mode: resolvedSheetMode,
                 use_recoded: true,
                 banner_mode: selectedXInfo === '__none__' ? 'stub' : 'override',
                 hide_zero_base_columns: hideZeroBaseColumns,
@@ -3100,11 +3119,11 @@ const CrossAnalysisPage = forwardRef(({ onUnsavedChange }, ref) => {
                 for (let i = 0; i < len; i++) {
                     bytes[i] = binaryString.charCodeAt(i);
                 }
-                const blob = new Blob([bytes], { type: payload.content_type || 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+                const blob = new Blob([bytes], { type: payload.mime_type || payload.content_type || 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
                 const url = URL.createObjectURL(blob);
                 const link = document.createElement('a');
                 link.href = url;
-                link.setAttribute('download', payload.filename || `cross_analysis_${pageId}.xlsx`);
+                link.setAttribute('download', payload.filename || `${projectNum || pageId}_crosstab.xlsx`);
                 document.body.appendChild(link);
                 link.click();
                 document.body.removeChild(link);
@@ -4241,37 +4260,155 @@ const CrossAnalysisPage = forwardRef(({ onUnsavedChange }, ref) => {
                     >
                         <Copy size={16} strokeWidth={2.5} style={{ marginRight: '6px' }} /> HTML 복사
                     </button> */}
-                    <button
-                        className="dp-btn"
-                        onClick={() => {
-                            // 현재 화면에 표시 중인 표(selectedBanner)의 Base 행에 괄호가 적용되어 있는지 확인
-                            const activeBanner = banners.find(b => b.id === selectedBanner) || banners[0];
-                            const baseRow = activeBanner?.info?.find(row =>
-                                String(row.row_role ?? "").toLowerCase() === 'base' ||
-                                String(row.type ?? "").toLowerCase() === 'base' ||
-                                String(row.key ?? "").toLowerCase() === 'base'
-                            ) || activeBanner?.dataResult?.rows?.find(row =>
-                                String(row.row_role ?? "").toLowerCase() === 'base' ||
-                                String(row.type ?? "").toLowerCase() === 'base' ||
-                                String(row.key ?? "").toLowerCase() === 'base'
-                            );
+                    <div ref={excelDropdownRef} style={{ position: 'relative', marginLeft: '8px' }}>
+                        <button
+                            type="button"
+                            className="dp-btn"
+                            onClick={() => setIsExcelDropdownOpen(prev => !prev)}
+                            style={{
+                                color: 'var(--srt-primary-600)', border: '1px solid var(--srt-primary-600)', background: isExcelDropdownOpen ? 'var(--srt-primary-50, #eff6ff)' : '#ffffff',
+                                height: '32px', padding: '0 12px 0 14px', display: 'flex', alignItems: 'center', justifyContent: 'center',
+                                borderRadius: '6px', fontSize: '13px', fontWeight: 600, cursor: 'pointer', gap: '6px'
+                            }}
+                        >
+                            <Download size={16} strokeWidth={2.5} />
+                            <span>엑셀 다운로드</span>
+                            <ChevronDown
+                                size={14}
+                                strokeWidth={2.3}
+                                style={{
+                                    marginLeft: '1px',
+                                    transition: 'transform 0.15s ease',
+                                    transform: isExcelDropdownOpen ? 'rotate(180deg)' : 'rotate(0deg)'
+                                }}
+                            />
+                        </button>
 
-                            const hasParenthesisOnScreen = baseRow
-                                ? (baseRow.prefix === "(" && baseRow.postfix === ")")
-                                : true; // 못 찾으면 기본값인 true로 설정
+                        {isExcelDropdownOpen && (
+                            <div
+                                style={{
+                                    position: 'absolute',
+                                    top: 'calc(100% + 6px)',
+                                    right: 0,
+                                    width: '286px',
+                                    padding: '5px',
+                                    background: '#ffffff',
+                                    borderRadius: '11px',
+                                    border: '1px solid #e2e8f0',
+                                    boxShadow: '0 12px 28px -6px rgba(15, 23, 42, 0.12), 0 4px 10px -4px rgba(15, 23, 42, 0.06)',
+                                    zIndex: 10050,
+                                    display: 'flex',
+                                    flexDirection: 'column',
+                                    gap: '2px',
+                                    boxSizing: 'border-box'
+                                }}
+                            >
+                                {[
+                                    {
+                                        mode: 'single',
+                                        title: '모든 문항 한시트',
+                                        desc: 'Index + Tables 단일 시트로 다운로드',
+                                        Icon: Table2
+                                    },
+                                    {
+                                        mode: 'per_question',
+                                        title: '모든 문항 시트별',
+                                        desc: '문항별 개별 시트 생성 (Index의 Go 링크 연동)',
+                                        Icon: Layers
+                                    }
+                                ].map((opt) => {
+                                    const ItemIcon = opt.Icon;
+                                    return (
+                                        <button
+                                            key={opt.mode}
+                                            type="button"
+                                            onClick={() => {
+                                                const activeBanner = banners.find(b => b.id === selectedBanner) || banners[0];
+                                                const baseRow = activeBanner?.info?.find(row =>
+                                                    String(row.row_role ?? "").toLowerCase() === 'base' ||
+                                                    String(row.type ?? "").toLowerCase() === 'base' ||
+                                                    String(row.key ?? "").toLowerCase() === 'base'
+                                                ) || activeBanner?.dataResult?.rows?.find(row =>
+                                                    String(row.row_role ?? "").toLowerCase() === 'base' ||
+                                                    String(row.type ?? "").toLowerCase() === 'base' ||
+                                                    String(row.key ?? "").toLowerCase() === 'base'
+                                                );
 
-                            setExcelShowBaseParenthesis(hasParenthesisOnScreen);
-                            setExcelDecimalPct(decimalPct);
-                            setIsExcelModalOpen(true);
-                        }}
-                        style={{
-                            color: 'var(--srt-primary-600)', border: '1px solid var(--srt-primary-600)', background: '#ffffff',
-                            height: '32px', padding: '0 16px', display: 'flex', alignItems: 'center', justifyContent: 'center',
-                            borderRadius: '6px', fontSize: '13px', fontWeight: 600, cursor: 'pointer', marginLeft: '8px'
-                        }}
-                    >
-                        <Download size={16} strokeWidth={2.5} style={{ marginRight: '6px' }} /> 엑셀 다운로드
-                    </button>
+                                                const hasParenthesisOnScreen = baseRow
+                                                    ? (baseRow.prefix === "(" && baseRow.postfix === ")")
+                                                    : true;
+
+                                                setExcelSheetMode(opt.mode);
+                                                setExcelShowBaseParenthesis(hasParenthesisOnScreen);
+                                                setExcelDecimalPct(decimalPct);
+                                                setIsExcelDropdownOpen(false);
+                                                setIsExcelModalOpen(true);
+                                            }}
+                                            onMouseEnter={(e) => {
+                                                e.currentTarget.style.background = 'var(--srt-primary-50, #f8fafc)';
+                                                const iconWrap = e.currentTarget.querySelector('.ca-xlsx-opt-icon');
+                                                if (iconWrap) {
+                                                    iconWrap.style.background = '#ffffff';
+                                                    iconWrap.style.color = 'var(--srt-primary-600)';
+                                                    iconWrap.style.borderColor = 'var(--srt-primary-200, #cbd5e1)';
+                                                }
+                                            }}
+                                            onMouseLeave={(e) => {
+                                                e.currentTarget.style.background = 'transparent';
+                                                const iconWrap = e.currentTarget.querySelector('.ca-xlsx-opt-icon');
+                                                if (iconWrap) {
+                                                    iconWrap.style.background = '#f8fafc';
+                                                    iconWrap.style.color = '#64748b';
+                                                    iconWrap.style.borderColor = '#e2e8f0';
+                                                }
+                                            }}
+                                            style={{
+                                                width: '100%',
+                                                padding: '9px 11px',
+                                                background: 'transparent',
+                                                border: 'none',
+                                                borderRadius: '8px',
+                                                textAlign: 'left',
+                                                cursor: 'pointer',
+                                                display: 'flex',
+                                                alignItems: 'flex-start',
+                                                gap: '10px',
+                                                transition: 'background 0.15s ease'
+                                            }}
+                                        >
+                                            <span
+                                                className="ca-xlsx-opt-icon"
+                                                style={{
+                                                    width: '28px',
+                                                    height: '28px',
+                                                    borderRadius: '7px',
+                                                    background: '#f8fafc',
+                                                    border: '1px solid #e2e8f0',
+                                                    color: '#64748b',
+                                                    display: 'inline-flex',
+                                                    alignItems: 'center',
+                                                    justifyContent: 'center',
+                                                    flexShrink: 0,
+                                                    marginTop: '2px',
+                                                    transition: 'all 0.15s ease'
+                                                }}
+                                            >
+                                                <ItemIcon size={14} strokeWidth={2} />
+                                            </span>
+                                            <span style={{ display: 'flex', flexDirection: 'column', gap: '2px', minWidth: 0 }}>
+                                                <span style={{ fontSize: '13px', fontWeight: 600, color: '#1e293b', lineHeight: 1.35 }}>
+                                                    {opt.title}
+                                                </span>
+                                                <span style={{ fontSize: '11.5px', fontWeight: 400, color: '#64748b', lineHeight: 1.35 }}>
+                                                    {opt.desc}
+                                                </span>
+                                            </span>
+                                        </button>
+                                    );
+                                })}
+                            </div>
+                        )}
+                    </div>
                     {/* <button
                         className="dp-btn"
                         onClick={() => {
@@ -5005,11 +5142,23 @@ const CrossAnalysisPage = forwardRef(({ onUnsavedChange }, ref) => {
             {isExcelModalOpen && (
                 <div style={{ position: 'fixed', top: 0, left: 0, right: 0, bottom: 0, background: 'rgba(0, 0, 0, 0.4)', zIndex: 100000, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
                     <div style={{ background: '#fff', borderRadius: '16px', padding: '32px', width: '450px', boxShadow: '0 20px 25px -5px rgba(0,0,0,0.1), 0 10px 10px -5px rgba(0,0,0,0.04)', border: '1px solid #f1f5f9' }}>
-                        <h3 style={{ margin: '0 0 16px 0', fontSize: '18px', fontWeight: 700, color: '#0f172a', display: 'flex', alignItems: 'center', gap: '10px' }}>
+                        <h3 style={{ margin: '0 0 12px 0', fontSize: '18px', fontWeight: 700, color: '#0f172a', display: 'flex', alignItems: 'center', gap: '10px' }}>
                             <Download size={22} color="var(--srt-primary-600)" strokeWidth={2.5} />
-                            엑셀 다운로드
+                            <span>엑셀 다운로드</span>
+                            <span style={{
+                                marginLeft: 'auto',
+                                fontSize: '12px',
+                                fontWeight: 600,
+                                color: 'var(--srt-primary-700, #1d4ed8)',
+                                background: 'var(--srt-primary-50, #eff6ff)',
+                                border: '1px solid var(--srt-primary-200, #bfdbfe)',
+                                borderRadius: '999px',
+                                padding: '3px 10px'
+                            }}>
+                                {excelSheetMode === 'per_question' ? '모든 문항 시트별' : '모든 문항 한시트'}
+                            </span>
                         </h3>
-                        <p style={{ margin: '0 0 24px 0', fontSize: '15px', color: '#475569', fontWeight: 500, lineHeight: '1.5' }}>
+                        <p style={{ margin: '0 0 20px 0', fontSize: '14.5px', color: '#475569', fontWeight: 500, lineHeight: '1.5' }}>
                             교차분석표를 엑셀 파일로 다운로드 하시겠습니까?
                         </p>
                         <div style={{ marginBottom: '28px', padding: '16px 20px', background: '#f8fafc', borderRadius: '10px', border: '1px solid #e2e8f0', display: 'flex', flexDirection: 'column', gap: '12px' }}>
