@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useContext, useCallback, useMemo, forwardRef, useImperativeHandle, useRef } from 'react';
 import { useSelector } from 'react-redux';
-import { Settings, Trash2, Search, ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight, Info, HelpCircle, Wand2, Plus, Copy, ChevronDown, ChevronUp, Sparkles, Table2, BarChart3, Cloud, BarChart2, BarChartHorizontal, LineChart, PieChart, Donut, AreaChart, LayoutGrid, Radar, Layers, Percent, Filter, Aperture, MoveVertical, MoreHorizontal, Waves, GitCommitVertical, Target, X, Download, Check, LayoutList, Loader2, FileText } from 'lucide-react';
+import { Settings, Trash2, Search, ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight, Info, HelpCircle, Wand2, Plus, Copy, ChevronDown, ChevronUp, Sparkles, Table2, BarChart3, Cloud, BarChart2, BarChartHorizontal, LineChart, PieChart, Donut, AreaChart, LayoutGrid, Radar, Layers, Percent, Filter, Aperture, MoveVertical, MoreHorizontal, Waves, GitCommitVertical, Target, X, Download, Check, LayoutList, Loader2, FileText, RotateCcw, Play } from 'lucide-react';
 import { Popup } from '@progress/kendo-react-popup';
 import { DpRequestPageApi } from '../dpRequest/DpRequestPageApi';
 import GlobalFilterBadge from '../../common/GlobalFilterBadge';
@@ -27,6 +27,847 @@ const SIG_TYPE_OPTIONS = [
     { text: '독립표본 차이검증(t-test)', value: 't-test' },
     { text: '전체값 대비 차이검증(편차)', value: 'deviation' }
 ];
+
+const PRESET_PROMPTS = [
+    {
+        id: 'total_summary',
+        label: '전체(Base) 기준 요약',
+        prompt: '전체(Base) 항목을 기준으로 전반적인 주요 응답 경향과 핵심 특징만을 명확하고 간결하게 요약 분석해줘.'
+    },
+    {
+        id: 'demographic_gap',
+        label: '인구통계 격차 강조',
+        prompt: '성별, 연령 등 인구통계 그룹 간 가장 뚜렷한 격차(최고-최저 차이)와 유의미한 이상치를 중심으로 시사점을 도출해줘.'
+    },
+    {
+        id: 'business_strategy',
+        label: '비즈니스 전략 제언',
+        prompt: '응답 분포 결과를 바탕으로 향후 제품 개발 및 마케팅 전략 관점에서 즉시 실행 가능한 구체적인 비즈니스 제언을 제시해줘.'
+    }
+];
+
+const AiBannerGroupCard = React.memo(({ groupItem, visibleSubItems, selectedSubs, onToggleGroup, onToggleSubItem }) => {
+    const selectedSet = useMemo(() => new Set(selectedSubs), [selectedSubs]);
+    const itemsToRender = visibleSubItems || groupItem.subItems;
+    const totalLen = groupItem.subItems.length;
+    const selLen = selectedSubs.length;
+    const isGroupChecked = totalLen > 0 && selLen === totalLen;
+    const isGroupPartial = selLen > 0 && selLen < totalLen;
+    const hasAnySelected = selLen > 0;
+
+    return (
+        <div
+            style={{
+                border: hasAnySelected ? '1px solid var(--srt-primary-200)' : '1px solid #e2e8f0',
+                borderRadius: '8px',
+                padding: '11px 14px',
+                backgroundColor: hasAnySelected
+                    ? 'color-mix(in srgb, var(--srt-primary-50) 35%, #ffffff)'
+                    : '#ffffff',
+                flexShrink: 0
+            }}
+        >
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px' }}>
+                <div
+                    onClick={() => onToggleGroup(groupItem.key, groupItem.subItems, isGroupChecked)}
+                    style={{ display: 'flex', alignItems: 'center', gap: '7px', cursor: 'pointer', userSelect: 'none' }}
+                >
+                    <div style={{
+                        width: '18px',
+                        height: '18px',
+                        borderRadius: '4px',
+                        backgroundColor: isGroupChecked
+                            ? 'var(--srt-primary-600)'
+                            : (isGroupPartial ? 'var(--srt-primary-50)' : '#ffffff'),
+                        border: (isGroupChecked || isGroupPartial)
+                            ? '1.5px solid var(--srt-primary-600)'
+                            : '1.5px solid #cbd5e1',
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        flexShrink: 0
+                    }}>
+                        {isGroupChecked && <Check size={12} color="var(--srt-on-primary, #ffffff)" strokeWidth={3.2} />}
+                        {isGroupPartial && (
+                            <div style={{ width: '8px', height: '2px', borderRadius: '1px', backgroundColor: 'var(--srt-primary-600)' }} />
+                        )}
+                    </div>
+
+                    {!groupItem.isDefault && (
+                        <span style={{
+                            fontSize: '11px',
+                            fontWeight: 700,
+                            color: hasAnySelected ? 'var(--srt-primary-700)' : '#64748b',
+                            backgroundColor: hasAnySelected ? 'var(--srt-primary-50)' : '#f1f5f9',
+                            border: hasAnySelected ? '1px solid var(--srt-primary-200)' : '1px solid #e2e8f0',
+                            padding: '1px 6px',
+                            borderRadius: '4px',
+                            lineHeight: 1.35,
+                            flexShrink: 0
+                        }}>
+                            배너
+                        </span>
+                    )}
+
+                    <span style={{
+                        fontSize: '13px',
+                        fontWeight: 700,
+                        color: groupItem.isDefault
+                            ? '#0f172a'
+                            : (hasAnySelected ? 'var(--srt-primary-700)' : '#1e293b')
+                    }}>
+                        {groupItem.displayGroup}
+                    </span>
+
+                    {groupItem.isDefault && (
+                        <span style={{
+                            fontSize: '11px',
+                            fontWeight: 700,
+                            color: 'var(--srt-primary-700)',
+                            backgroundColor: 'var(--srt-primary-50)',
+                            border: '1px solid var(--srt-primary-200)',
+                            padding: '1px 7px',
+                            borderRadius: '4px',
+                            lineHeight: 1.35
+                        }}>
+                            기본
+                        </span>
+                    )}
+                </div>
+
+                <span style={{ fontSize: '11.5px', fontWeight: 600, color: '#64748b', flexShrink: 0 }}>
+                    <strong style={{
+                        fontSize: '11.5px',
+                        fontWeight: 700,
+                        color: hasAnySelected ? 'var(--srt-primary-600)' : '#64748b'
+                    }}>
+                        {selLen}
+                    </strong> / {totalLen} 선택
+                </span>
+            </div>
+
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px', marginTop: '10px' }}>
+                {itemsToRender.map((sub) => {
+                    const isSubChecked = selectedSet.has(sub);
+                    return (
+                        <button
+                            key={`${groupItem.key}::${sub}`}
+                            type="button"
+                            className={`srt-ai-banner-pill ${isSubChecked ? 'checked' : ''}`}
+                            onClick={() => onToggleSubItem(groupItem.key, sub)}
+                        >
+                            {isSubChecked && <Check size={12} color="var(--srt-on-primary, #ffffff)" strokeWidth={2.8} />}
+                            <span style={{
+                                fontSize: '12px',
+                                fontWeight: 600,
+                                color: isSubChecked ? 'var(--srt-on-primary, #ffffff)' : '#475569',
+                                lineHeight: 1.3
+                            }}>
+                                {sub}
+                            </span>
+                        </button>
+                    );
+                })}
+            </div>
+        </div>
+    );
+});
+
+const AiSummaryPromptModal = React.memo(({
+    isOpen,
+    onClose,
+    availableBannerGroups,
+    initialPrompt,
+    initialSelection,
+    onSaveOnly,
+    onSaveAndRunBatch,
+    onValidationAlert
+}) => {
+    const [draftAiPrompt, setDraftAiPrompt] = useState('');
+    const [draftBannerSelection, setDraftBannerSelection] = useState({});
+    const [bannerSearchKeyword, setBannerSearchKeyword] = useState('');
+    const [isSaving, setIsSaving] = useState(false);
+    const prevOpenRef = useRef(false);
+
+    useEffect(() => {
+        if (isOpen && !prevOpenRef.current) {
+            setDraftAiPrompt(initialPrompt || '');
+            setDraftBannerSelection(initialSelection || { '__default_total__': ['전체'] });
+            setBannerSearchKeyword('');
+            setIsSaving(false);
+        }
+        prevOpenRef.current = isOpen;
+    }, [isOpen, initialPrompt, initialSelection]);
+
+    const filteredBannerEntries = useMemo(() => {
+        const kw = bannerSearchKeyword.trim().toLowerCase();
+        if (!kw) {
+            return availableBannerGroups.map(g => ({ groupItem: g, visibleSubItems: g.subItems }));
+        }
+        const matched = [];
+        availableBannerGroups.forEach(g => {
+            const groupMatched =
+                String(g.displayGroup || '').toLowerCase().includes(kw) ||
+                String(g.group || '').toLowerCase().includes(kw);
+            if (groupMatched) {
+                matched.push({ groupItem: g, visibleSubItems: g.subItems });
+            } else {
+                const subMatched = g.subItems.filter(sub => String(sub || '').toLowerCase().includes(kw));
+                if (subMatched.length > 0) {
+                    matched.push({ groupItem: g, visibleSubItems: subMatched });
+                }
+            }
+        });
+        return matched;
+    }, [availableBannerGroups, bannerSearchKeyword]);
+
+    const totalSubItemCount = useMemo(
+        () => availableBannerGroups.reduce((acc, g) => acc + g.subItems.length, 0),
+        [availableBannerGroups]
+    );
+
+    const selectedSubItemCount = useMemo(
+        () => availableBannerGroups.reduce((acc, g) => acc + (draftBannerSelection[g.key]?.length || 0), 0),
+        [availableBannerGroups, draftBannerSelection]
+    );
+
+    const defaultSelectedCount = (draftBannerSelection['__default_total__'] || EMPTY_ARRAY).length;
+    const isAllSelected = totalSubItemCount > 0 && selectedSubItemCount === totalSubItemCount;
+    const isOnlyTotalSelected = selectedSubItemCount === 1 && defaultSelectedCount === 1;
+
+    const handleToggleGroup = useCallback((groupKey, subItems, currentlyAllChecked) => {
+        setDraftBannerSelection(prev => {
+            const next = { ...prev };
+            if (currentlyAllChecked) {
+                delete next[groupKey];
+            } else {
+                next[groupKey] = [...subItems];
+            }
+            return next;
+        });
+    }, []);
+
+    const handleToggleSubItem = useCallback((groupKey, sub) => {
+        setDraftBannerSelection(prev => {
+            const cur = prev[groupKey] || EMPTY_ARRAY;
+            const exists = cur.includes(sub);
+            const updated = exists ? cur.filter(x => x !== sub) : [...cur, sub];
+            const next = { ...prev };
+            if (updated.length === 0) {
+                delete next[groupKey];
+            } else {
+                next[groupKey] = updated;
+            }
+            return next;
+        });
+    }, []);
+
+    const buildTargetBannersPayload = useCallback(() => {
+        return availableBannerGroups
+            .map(g => {
+                const chosen = draftBannerSelection[g.key] || EMPTY_ARRAY;
+                if (chosen.length === 0) return null;
+                const validSet = new Set(g.subItems);
+                const subItems = chosen.filter(sub => validSet.has(sub));
+                if (subItems.length === 0) return null;
+                return {
+                    group: g.group,
+                    varId: g.varId,
+                    subItems
+                };
+            })
+            .filter(Boolean);
+    }, [availableBannerGroups, draftBannerSelection]);
+
+    if (!isOpen) return null;
+
+    const handleClickSaveOnly = async () => {
+        const targetBannersPayload = buildTargetBannersPayload();
+        if (targetBannersPayload.length === 0) {
+            onValidationAlert?.('분석 대상 배너 항목을 최소 1개 이상 선택해주세요.');
+            return;
+        }
+        try {
+            setIsSaving(true);
+            await onSaveOnly(draftAiPrompt.trim(), targetBannersPayload);
+        } finally {
+            setIsSaving(false);
+        }
+    };
+
+    const handleClickSaveAndRun = async () => {
+        const targetBannersPayload = buildTargetBannersPayload();
+        if (targetBannersPayload.length === 0) {
+            onValidationAlert?.('분석 대상 배너 항목을 최소 1개 이상 선택해주세요.');
+            return;
+        }
+        try {
+            setIsSaving(true);
+            await onSaveAndRunBatch(draftAiPrompt.trim(), targetBannersPayload);
+        } finally {
+            setIsSaving(false);
+        }
+    };
+
+    return (
+        <div
+            style={{
+                position: 'fixed',
+                inset: 0,
+                backgroundColor: 'rgba(15, 23, 42, 0.5)',
+                zIndex: 100000,
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                padding: '16px'
+            }}
+        >
+            <style>{`
+                .srt-ai-banner-pill {
+                    display: inline-flex;
+                    align-items: center;
+                    gap: 5px;
+                    padding: 5px 12px;
+                    border-radius: 999px;
+                    border: 1px solid #cbd5e1;
+                    background-color: #ffffff;
+                    cursor: pointer;
+                    user-select: none;
+                }
+                .srt-ai-banner-pill:hover {
+                    background-color: var(--srt-primary-50);
+                    border-color: var(--srt-primary-300);
+                }
+                .srt-ai-banner-pill.checked {
+                    border-color: var(--srt-primary-600);
+                    background-color: var(--srt-primary-600);
+                }
+                .srt-ai-banner-pill.checked:hover {
+                    background-color: var(--srt-primary-700);
+                    border-color: var(--srt-primary-700);
+                }
+                .srt-ai-quick-btn {
+                    padding: 4px 10px;
+                    border-radius: 6px;
+                    border: 1px solid #cbd5e1;
+                    background-color: #ffffff;
+                    cursor: pointer;
+                }
+                .srt-ai-quick-btn:not(:disabled):hover {
+                    background-color: var(--srt-primary-50);
+                    border-color: var(--srt-primary-300);
+                }
+                .srt-ai-quick-btn.active {
+                    border-color: var(--srt-primary-300);
+                    background-color: var(--srt-primary-50);
+                }
+                .srt-ai-preset-chip {
+                    padding: 4px 12px;
+                    border-radius: 999px;
+                    border: 1px solid #cbd5e1;
+                    background-color: #f8fafc;
+                    cursor: pointer;
+                }
+                .srt-ai-preset-chip:hover {
+                    background-color: var(--srt-primary-50);
+                    border-color: var(--srt-primary-300);
+                }
+                .srt-ai-preset-chip.active {
+                    border-color: var(--srt-primary-500);
+                    background-color: var(--srt-primary-50);
+                }
+            `}</style>
+            <div
+                onClick={(e) => e.stopPropagation()}
+                style={{
+                    width: '740px',
+                    maxWidth: '95vw',
+                    maxHeight: '90vh',
+                    backgroundColor: '#ffffff',
+                    borderRadius: '12px',
+                    boxShadow: '0 25px 50px -12px rgba(15, 23, 42, 0.25)',
+                    border: '1px solid #e2e8f0',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    overflow: 'hidden',
+                    boxSizing: 'border-box',
+                    fontFamily: "var(--srt-font-family, 'Pretendard', 'Spoqa Han Sans Neo', sans-serif)"
+                }}
+            >
+                {/* 1. Modal Header */}
+                <div style={{
+                    padding: '16px 24px',
+                    borderBottom: '1px solid #e2e8f0',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    gap: '12px',
+                    backgroundColor: '#ffffff',
+                    flexShrink: 0
+                }}>
+                    <div>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                            <span style={{
+                                display: 'inline-block',
+                                width: '3.5px',
+                                height: '16px',
+                                backgroundColor: 'var(--srt-primary-600)',
+                                borderRadius: '2px',
+                                flexShrink: 0
+                            }} />
+                            <span style={{ fontSize: '18px', fontWeight: 800, color: '#0f172a', lineHeight: 1.3 }}>
+                                AI 요약 분석 지침 및 대상 배너 설정
+                            </span>
+                        </div>
+                        <div style={{ fontSize: '12px', color: '#64748b', marginTop: '4px', paddingLeft: '11.5px', lineHeight: 1.45 }}>
+                            교차분석 AI 요약 시 적용할 사용자 맞춤 지침과 분석 대상 배너 항목을 지정합니다.
+                        </div>
+                    </div>
+
+                    <button
+                        type="button"
+                        aria-label="닫기"
+                        disabled={isSaving}
+                        onClick={onClose}
+                        style={{
+                            background: 'none',
+                            border: 'none',
+                            cursor: isSaving ? 'not-allowed' : 'pointer',
+                            color: '#64748b',
+                            padding: '6px',
+                            borderRadius: '6px',
+                            display: 'flex',
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                            flexShrink: 0
+                        }}
+                        onMouseOver={(e) => { e.currentTarget.style.backgroundColor = '#f1f5f9'; e.currentTarget.style.color = '#0f172a'; }}
+                        onMouseOut={(e) => { e.currentTarget.style.backgroundColor = 'transparent'; e.currentTarget.style.color = '#64748b'; }}
+                    >
+                        <X size={20} />
+                    </button>
+                </div>
+
+                {/* 2. Modal Body */}
+                <div
+                    className="custom-scrollbar"
+                    style={{
+                        flex: 1,
+                        minHeight: 0,
+                        overflowY: 'auto',
+                        padding: '16px 24px',
+                        backgroundColor: '#f8fafc',
+                        display: 'flex',
+                        flexDirection: 'column',
+                        gap: '14px'
+                    }}
+                >
+                    {/* 섹션 1 */}
+                    <div style={{
+                        display: 'flex',
+                        flexDirection: 'column',
+                        backgroundColor: '#ffffff',
+                        border: '1px solid #e2e8f0',
+                        borderRadius: '10px',
+                        padding: '14px 16px',
+                        gap: '10px',
+                        flexShrink: 0
+                    }}>
+                        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px', flexWrap: 'wrap' }}>
+                            <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                                <span style={{ fontSize: '13px', fontWeight: 700, color: '#1e293b' }}>
+                                    1. 분석 대상 배너 및 상세 항목 지정
+                                </span>
+                                <span style={{ fontSize: '11.5px', color: '#64748b', fontWeight: 600 }}>
+                                    선택: <strong style={{ fontSize: '11.5px', color: 'var(--srt-primary-600)', fontWeight: 700 }}>{selectedSubItemCount.toLocaleString()}</strong> / {totalSubItemCount.toLocaleString()}건
+                                </span>
+                            </div>
+
+                            <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                                <button
+                                    type="button"
+                                    className={`srt-ai-quick-btn ${isAllSelected ? 'active' : ''}`}
+                                    onClick={() => {
+                                        const allMap = {};
+                                        availableBannerGroups.forEach(g => {
+                                            allMap[g.key] = [...g.subItems];
+                                        });
+                                        setDraftBannerSelection(allMap);
+                                    }}
+                                >
+                                    <span style={{
+                                        fontSize: '11.5px',
+                                        fontWeight: isAllSelected ? 700 : 600,
+                                        color: isAllSelected ? 'var(--srt-primary-700)' : '#475569'
+                                    }}>
+                                        전체 선택
+                                    </span>
+                                </button>
+
+                                <button
+                                    type="button"
+                                    className={`srt-ai-quick-btn ${isOnlyTotalSelected ? 'active' : ''}`}
+                                    onClick={() => {
+                                        setDraftBannerSelection({ '__default_total__': ['전체'] });
+                                    }}
+                                >
+                                    <span style={{
+                                        fontSize: '11.5px',
+                                        fontWeight: isOnlyTotalSelected ? 700 : 600,
+                                        color: isOnlyTotalSelected ? 'var(--srt-primary-700)' : '#475569'
+                                    }}>
+                                        전체 열만
+                                    </span>
+                                </button>
+
+                                <button
+                                    type="button"
+                                    className="srt-ai-quick-btn"
+                                    disabled={selectedSubItemCount === 0}
+                                    onClick={() => setDraftBannerSelection({})}
+                                    style={{
+                                        opacity: selectedSubItemCount === 0 ? 0.55 : 1,
+                                        cursor: selectedSubItemCount === 0 ? 'default' : 'pointer'
+                                    }}
+                                >
+                                    <span style={{ fontSize: '11.5px', fontWeight: 600, color: '#64748b' }}>
+                                        선택 해제
+                                    </span>
+                                </button>
+                            </div>
+                        </div>
+
+                        <div style={{ fontSize: '11.5px', color: '#64748b', marginTop: '-4px' }}>
+                            선택한 배너 항목의 데이터만 반영하여 AI가 집중 분석합니다.
+                        </div>
+
+                        {/* 배너 리스트 컨테이너 (상단 일체형 검색바 + 하단 스크롤 목록) */}
+                        <div style={{
+                            borderRadius: '8px',
+                            border: '1px solid #e2e8f0',
+                            backgroundColor: '#f8fafc',
+                            overflow: 'hidden',
+                            display: 'flex',
+                            flexDirection: 'column'
+                        }}>
+                            {/* 리스트 상단 고정 검색바 */}
+                            <div style={{
+                                padding: '8px 10px',
+                                backgroundColor: '#ffffff',
+                                borderBottom: '1px solid #e2e8f0',
+                                position: 'relative',
+                                display: 'flex',
+                                alignItems: 'center'
+                            }}>
+                                <Search
+                                    size={13.5}
+                                    color="#94a3b8"
+                                    style={{ position: 'absolute', left: '19px', pointerEvents: 'none' }}
+                                />
+                                <input
+                                    type="text"
+                                    value={bannerSearchKeyword}
+                                    onChange={(e) => setBannerSearchKeyword(e.target.value)}
+                                    placeholder="배너명 또는 상세 항목 검색"
+                                    style={{
+                                        width: '100%',
+                                        height: '30px',
+                                        padding: '0 28px 0 30px',
+                                        borderRadius: '6px',
+                                        border: '1px solid #e2e8f0',
+                                        backgroundColor: '#f8fafc',
+                                        fontSize: '12px',
+                                        color: '#1e293b',
+                                        outline: 'none',
+                                        boxSizing: 'border-box'
+                                    }}
+                                    onFocus={(e) => {
+                                        e.currentTarget.style.backgroundColor = '#ffffff';
+                                        e.currentTarget.style.borderColor = 'var(--srt-primary-500)';
+                                    }}
+                                    onBlur={(e) => {
+                                        e.currentTarget.style.backgroundColor = '#f8fafc';
+                                        e.currentTarget.style.borderColor = '#e2e8f0';
+                                    }}
+                                />
+                                {bannerSearchKeyword && (
+                                    <button
+                                        type="button"
+                                        aria-label="검색어 지우기"
+                                        onClick={() => setBannerSearchKeyword('')}
+                                        style={{
+                                            position: 'absolute',
+                                            right: '17px',
+                                            border: 'none',
+                                            background: 'transparent',
+                                            padding: '2px',
+                                            display: 'flex',
+                                            alignItems: 'center',
+                                            justifyContent: 'center',
+                                            cursor: 'pointer',
+                                            color: '#94a3b8'
+                                        }}
+                                    >
+                                        <X size={13} />
+                                    </button>
+                                )}
+                            </div>
+
+                            <div
+                                className="custom-scrollbar"
+                                style={{
+                                    maxHeight: '240px',
+                                    overflowY: 'auto',
+                                    padding: '10px',
+                                    display: 'flex',
+                                    flexDirection: 'column',
+                                    gap: '8px'
+                                }}
+                            >
+                                {filteredBannerEntries.length === 0 ? (
+                                    <div style={{ padding: '24px 12px', textAlign: 'center' }}>
+                                        <span style={{ fontSize: '12px', color: '#94a3b8', fontWeight: 500 }}>
+                                            일치하는 배너 항목이 없습니다.
+                                        </span>
+                                    </div>
+                                ) : (
+                                    filteredBannerEntries.map(({ groupItem, visibleSubItems }) => (
+                                        <AiBannerGroupCard
+                                            key={groupItem.key}
+                                            groupItem={groupItem}
+                                            visibleSubItems={visibleSubItems}
+                                            selectedSubs={draftBannerSelection[groupItem.key] || EMPTY_ARRAY}
+                                            onToggleGroup={handleToggleGroup}
+                                            onToggleSubItem={handleToggleSubItem}
+                                        />
+                                    ))
+                                )}
+                            </div>
+                        </div>
+                    </div>
+
+                    {/* 섹션 2 */}
+                    <div style={{
+                        display: 'flex',
+                        flexDirection: 'column',
+                        backgroundColor: '#ffffff',
+                        border: '1px solid #e2e8f0',
+                        borderRadius: '10px',
+                        padding: '14px 16px',
+                        gap: '10px',
+                        flexShrink: 0
+                    }}>
+                        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px', flexWrap: 'wrap' }}>
+                            <span style={{ fontSize: '13px', fontWeight: 700, color: '#1e293b' }}>
+                                2. 사용자 추가 분석 지침 (프롬프트 가이드)
+                            </span>
+                            <span style={{ fontSize: '11.5px', fontWeight: 500, color: '#64748b' }}>
+                                작성 시 시스템 기본 지침보다 최우선 적용됩니다.
+                            </span>
+                        </div>
+
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
+                            <span style={{ fontSize: '12px', fontWeight: 600, color: '#475569', marginRight: '2px' }}>추천 프리셋:</span>
+                            {PRESET_PROMPTS.map((preset) => {
+                                const isPresetActive = draftAiPrompt.trim() === preset.prompt;
+                                return (
+                                    <button
+                                        key={preset.id}
+                                        type="button"
+                                        className={`srt-ai-preset-chip ${isPresetActive ? 'active' : ''}`}
+                                        onClick={() => setDraftAiPrompt(isPresetActive ? '' : preset.prompt)}
+                                    >
+                                        <span style={{
+                                            fontSize: '12px',
+                                            fontWeight: isPresetActive ? 700 : 600,
+                                            color: isPresetActive ? 'var(--srt-primary-700)' : '#475569'
+                                        }}>
+                                            {preset.label}
+                                        </span>
+                                    </button>
+                                );
+                            })}
+                        </div>
+
+                        <textarea
+                            value={draftAiPrompt}
+                            onChange={(e) => setDraftAiPrompt(e.target.value)}
+                            placeholder="예: 전체(Base) 항목을 기준으로만 전반적인 경향을 서술해줘. 성별에서는 20대와 30대의 뚜렷한 격차와 이상치를 중심으로 시사점을 도출해줘."
+                            rows={3}
+                            style={{
+                                width: '100%',
+                                height: '88px',
+                                resize: 'none',
+                                padding: '11px 13px',
+                                borderRadius: '8px',
+                                border: '1px solid #cbd5e1',
+                                fontSize: '12.5px',
+                                lineHeight: 1.6,
+                                color: '#1e293b',
+                                backgroundColor: '#fafafa',
+                                outline: 'none',
+                                boxSizing: 'border-box',
+                                fontFamily: 'inherit'
+                            }}
+                            onFocus={(e) => {
+                                e.currentTarget.style.backgroundColor = '#ffffff';
+                                e.currentTarget.style.borderColor = 'var(--srt-primary-500)';
+                                e.currentTarget.style.boxShadow = '0 0 0 3px color-mix(in srgb, var(--srt-primary-500) 15%, transparent)';
+                            }}
+                            onBlur={(e) => {
+                                e.currentTarget.style.backgroundColor = '#fafafa';
+                                e.currentTarget.style.borderColor = '#cbd5e1';
+                                e.currentTarget.style.boxShadow = 'none';
+                            }}
+                        />
+                    </div>
+                </div>
+
+                {/* 3. Modal Footer */}
+                <div style={{
+                    padding: '14px 24px',
+                    borderTop: '1px solid #e2e8f0',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    gap: '12px',
+                    flexWrap: 'wrap',
+                    backgroundColor: '#ffffff',
+                    flexShrink: 0
+                }}>
+                    <button
+                        type="button"
+                        disabled={isSaving}
+                        onClick={() => {
+                            setDraftBannerSelection({ '__default_total__': ['전체'] });
+                            setDraftAiPrompt('');
+                        }}
+                        style={{
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: '6px',
+                            padding: '7px 10px',
+                            borderRadius: '6px',
+                            border: '1px solid transparent',
+                            backgroundColor: 'transparent',
+                            color: '#64748b',
+                            cursor: isSaving ? 'not-allowed' : 'pointer'
+                        }}
+                        onMouseOver={(e) => {
+                            e.currentTarget.style.backgroundColor = 'var(--srt-primary-50)';
+                            e.currentTarget.style.color = 'var(--srt-primary-700)';
+                        }}
+                        onMouseOut={(e) => {
+                            e.currentTarget.style.backgroundColor = 'transparent';
+                            e.currentTarget.style.color = '#64748b';
+                        }}
+                    >
+                        <RotateCcw size={13} />
+                        <span style={{ fontSize: '12.5px', fontWeight: 600, color: 'inherit' }}>
+                            기본값으로 초기화
+                        </span>
+                    </button>
+
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                        <button
+                            type="button"
+                            disabled={isSaving}
+                            onClick={onClose}
+                            style={{
+                                padding: '8px 16px',
+                                borderRadius: '6px',
+                                border: '1px solid #cbd5e1',
+                                backgroundColor: '#ffffff',
+                                cursor: isSaving ? 'not-allowed' : 'pointer'
+                            }}
+                            onMouseOver={(e) => { e.currentTarget.style.backgroundColor = '#f8fafc'; }}
+                            onMouseOut={(e) => { e.currentTarget.style.backgroundColor = '#ffffff'; }}
+                        >
+                            <span style={{ fontSize: '13px', fontWeight: 600, color: '#475569' }}>닫기</span>
+                        </button>
+
+                        <button
+                            type="button"
+                            disabled={isSaving || selectedSubItemCount === 0}
+                            onClick={handleClickSaveOnly}
+                            style={{
+                                padding: '8px 16px',
+                                borderRadius: '6px',
+                                border: `1px solid ${selectedSubItemCount === 0 ? '#e2e8f0' : 'var(--srt-primary-300)'}`,
+                                backgroundColor: selectedSubItemCount === 0 ? '#f1f5f9' : 'var(--srt-primary-50)',
+                                cursor: (isSaving || selectedSubItemCount === 0) ? 'not-allowed' : 'pointer'
+                            }}
+                            onMouseOver={(e) => {
+                                if (!isSaving && selectedSubItemCount > 0) {
+                                    e.currentTarget.style.backgroundColor = 'var(--srt-primary-100)';
+                                }
+                            }}
+                            onMouseOut={(e) => {
+                                if (!isSaving && selectedSubItemCount > 0) {
+                                    e.currentTarget.style.backgroundColor = 'var(--srt-primary-50)';
+                                }
+                            }}
+                        >
+                            <span style={{
+                                fontSize: '13px',
+                                fontWeight: 700,
+                                color: selectedSubItemCount === 0 ? '#94a3b8' : 'var(--srt-primary-700)'
+                            }}>
+                                설정 저장
+                            </span>
+                        </button>
+
+                        <button
+                            type="button"
+                            disabled={isSaving || selectedSubItemCount === 0}
+                            onClick={handleClickSaveAndRun}
+                            style={{
+                                padding: '8px 18px',
+                                borderRadius: '6px',
+                                border: 'none',
+                                background: selectedSubItemCount === 0
+                                    ? '#e2e8f0'
+                                    : 'linear-gradient(135deg, var(--srt-primary-500) 0%, var(--srt-primary-700) 100%)',
+                                boxShadow: selectedSubItemCount === 0
+                                    ? 'none'
+                                    : '0 2px 6px color-mix(in srgb, var(--srt-primary-600) 28%, transparent)',
+                                display: 'inline-flex',
+                                alignItems: 'center',
+                                gap: '6px',
+                                cursor: (isSaving || selectedSubItemCount === 0) ? 'not-allowed' : 'pointer'
+                            }}
+                            onMouseOver={(e) => {
+                                if (!isSaving && selectedSubItemCount > 0) {
+                                    e.currentTarget.style.filter = 'brightness(0.96)';
+                                }
+                            }}
+                            onMouseOut={(e) => {
+                                e.currentTarget.style.filter = 'none';
+                            }}
+                        >
+                            {isSaving ? (
+                                <Loader2 className="animate-spin" size={14} color="var(--srt-on-primary, #ffffff)" />
+                            ) : (
+                                <Play
+                                    size={12}
+                                    fill={selectedSubItemCount === 0 ? '#94a3b8' : 'var(--srt-on-primary, #ffffff)'}
+                                    color={selectedSubItemCount === 0 ? '#94a3b8' : 'var(--srt-on-primary, #ffffff)'}
+                                />
+                            )}
+                            <span style={{
+                                fontSize: '13px',
+                                fontWeight: 700,
+                                color: selectedSubItemCount === 0 ? '#94a3b8' : 'var(--srt-on-primary, #ffffff)'
+                            }}>
+                                전체 AI 요약 실행
+                            </span>
+                        </button>
+                    </div>
+                </div>
+            </div>
+        </div>
+    );
+});
 
 const formatCountValue = (val, policy) => {
     if (val === null || val === undefined || val === '') return '-';
@@ -540,7 +1381,7 @@ const ConditionHeaderCell = (props) => {
     );
 };
 
-const BannerBlock = React.memo(({ banner, index, isLast, showN, showPct, decimalN, decimalPct, uiSettings, projectNum, overviewPayload, userId, styleCss, evaluateChartData, selectedXInfo, filterExpression, defaultBannerId, selectedModel, globalAiSummaryOpen, globalAiResult, globalAiRunning, isTranspose: propIsTranspose }) => {
+const BannerBlock = React.memo(({ banner, index, isLast, showN, showPct, decimalN, decimalPct, uiSettings, projectNum, overviewPayload, userId, styleCss, evaluateChartData, selectedXInfo, filterExpression, defaultBannerId, selectedModel, globalAiSummaryOpen, globalAiResult, globalAiRunning, isTranspose: propIsTranspose, aiSummaryCustomPrompt, aiSummaryTargetBanners, aiSettingSummaryInfo }) => {
     const [localAiSummaryOpen, setLocalAiSummaryOpen] = useState(false);
     const isAiSummaryOpen = globalAiSummaryOpen || localAiSummaryOpen;
 
@@ -628,9 +1469,10 @@ const BannerBlock = React.memo(({ banner, index, isLast, showN, showPct, decimal
     }, [globalAiRunning, globalAiResult, isAiSummaryLoading]);
 
     const { getCrosstabAiSummary } = DpRequestPageApi();
+    const targetBannersSerializeKey = useMemo(() => JSON.stringify(aiSummaryTargetBanners || null), [aiSummaryTargetBanners]);
     useEffect(() => {
         setAiSummaryData(null);
-    }, [banner?.id, selectedXInfo, filterExpression, uiSettings?.weight_variable, selectedModel]);
+    }, [banner?.id, selectedXInfo, filterExpression, uiSettings?.weight_variable, selectedModel, aiSummaryCustomPrompt, targetBannersSerializeKey]);
 
     const [showDownloadMenu, setShowDownloadMenu] = useState(false);
     const [isPaletteMenuOpen, setIsPaletteMenuOpen] = useState(false);
@@ -699,7 +1541,11 @@ const BannerBlock = React.memo(({ banner, index, isLast, showN, showPct, decimal
                 filterExpression: filterExpression || "",
                 weightCol: uiSettings?.weight_variable || "",
                 model: targetModel,
-                user: userId
+                user: userId,
+                customPrompt: aiSummaryCustomPrompt || "",
+                targetBanners: Array.isArray(aiSummaryTargetBanners)
+                    ? aiSummaryTargetBanners
+                    : [{ group: '전체', varId: 'total', subItems: ['전체'] }]
             };
 
             const res = await getCrosstabAiSummary.mutateAsync(payload);
@@ -716,7 +1562,7 @@ const BannerBlock = React.memo(({ banner, index, isLast, showN, showPct, decimal
             setIsAiSummaryLoading(false);
             aiSummaryFetchingRef.current = false;
         }
-    }, [banner?.id, bannerVarList, userId, filterExpression, uiSettings?.weight_variable, getCrosstabAiSummary, selectedModel]);
+    }, [banner?.id, bannerVarList, userId, filterExpression, uiSettings?.weight_variable, getCrosstabAiSummary, selectedModel, aiSummaryCustomPrompt, aiSummaryTargetBanners]);
 
     useEffect(() => {
         if (!isAiSummaryOpen || !projectNum || !banner?.id) return;
@@ -1172,11 +2018,38 @@ const BannerBlock = React.memo(({ banner, index, isLast, showN, showPct, decimal
 
                 {/* 2. AI Summary */}
                 <div style={{ background: '#fff', borderRadius: '10px', border: '1px solid #e2e8f0', padding: isAiSummaryOpen ? '12px' : '8px 12px', boxShadow: '0 1px 2px rgba(0,0,0,0.05)', display: 'flex', flexDirection: 'column', flexShrink: 0 }}>
-                    <div style={{ fontSize: '14px', fontWeight: 700, color: 'var(--srt-primary-900)', marginBottom: isAiSummaryOpen ? '8px' : 0, display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-                        <div onClick={() => setLocalAiSummaryOpen(!isAiSummaryOpen)} style={{ cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '8px', flex: 1, userSelect: 'none' }}>
-                            <Sparkles size={16} /> AI 데이터 요약
+                    <div style={{ fontSize: '14px', fontWeight: 700, color: 'var(--srt-primary-900)', marginBottom: isAiSummaryOpen ? '8px' : 0, display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px' }}>
+                        <div onClick={() => setLocalAiSummaryOpen(!isAiSummaryOpen)} style={{ cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '8px', flex: 1, minWidth: 0, flexWrap: 'wrap', userSelect: 'none' }}>
+                            <span style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', fontSize: '14px', fontWeight: 700, color: 'var(--srt-primary-900)' }}>
+                                <Sparkles size={16} /> AI 데이터 요약
+                            </span>
+                            {aiSettingSummaryInfo && (
+                                <span
+                                    title={aiSettingSummaryInfo.tooltip}
+                                    style={{
+                                        display: 'inline-flex',
+                                        alignItems: 'center',
+                                        padding: '2px 8px',
+                                        borderRadius: '999px',
+                                        border: aiSettingSummaryInfo.isCustom
+                                            ? '1px solid var(--srt-primary-200)'
+                                            : '1px solid #e2e8f0',
+                                        backgroundColor: aiSettingSummaryInfo.isCustom
+                                            ? 'var(--srt-primary-50)'
+                                            : '#f8fafc',
+                                        fontSize: '11.5px',
+                                        fontWeight: aiSettingSummaryInfo.isCustom ? 700 : 500,
+                                        color: aiSettingSummaryInfo.isCustom ? 'var(--srt-primary-700)' : '#64748b',
+                                        lineHeight: 1.35,
+                                        cursor: 'help',
+                                        userSelect: 'none'
+                                    }}
+                                >
+                                    {aiSettingSummaryInfo.label}
+                                </span>
+                            )}
                         </div>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: '16px' }}>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '16px', flexShrink: 0 }}>
                             <div onClick={() => setLocalAiSummaryOpen(!isAiSummaryOpen)} style={{ cursor: 'pointer', display: 'flex', alignItems: 'center' }}>
                                 {isAiSummaryOpen ? <ChevronUp size={16} color="#64748b" /> : <ChevronDown size={16} color="#64748b" />}
                             </div>
@@ -1722,6 +2595,12 @@ const CrossAnalysisPage = forwardRef(({ onUnsavedChange }, ref) => {
     const [projectNum, setProjectNum] = useState("");
     const [overviewPayload, setOverviewPayload] = useState(null);
     const [globalAiSummaryOpen, setGlobalAiSummaryOpen] = useState(false);
+    const [isAiPromptModalOpen, setIsAiPromptModalOpen] = useState(false);
+    const [aiSummaryCustomPrompt, setAiSummaryCustomPrompt] = useState("");
+    const [aiSummaryTargetBanners, setAiSummaryTargetBanners] = useState(null);
+    const [aiModalInitialSelection, setAiModalInitialSelection] = useState({ '__default_total__': ['전체'] });
+    const aiSummaryCustomPromptRef = useRef("");
+    const aiSummaryTargetBannersRef = useRef(null);
 
     const [localDecimalN, setLocalDecimalN] = useState(0);
     const [localDecimalPct, setLocalDecimalPct] = useState(1);
@@ -2321,6 +3200,16 @@ const CrossAnalysisPage = forwardRef(({ onUnsavedChange }, ref) => {
                     };
                     setUiSettings(fetchedUi);
                     uiSettingsRef.current = fetchedUi;
+                    const savedAiPrompt = typeof fetchedUi.crosstab_ai_summary_custom_prompt === 'string'
+                        ? fetchedUi.crosstab_ai_summary_custom_prompt
+                        : '';
+                    const savedTargetBanners = Array.isArray(fetchedUi.crosstab_ai_summary_target_banners)
+                        ? fetchedUi.crosstab_ai_summary_target_banners
+                        : null;
+                    setAiSummaryCustomPrompt(savedAiPrompt);
+                    aiSummaryCustomPromptRef.current = savedAiPrompt;
+                    setAiSummaryTargetBanners(savedTargetBanners);
+                    aiSummaryTargetBannersRef.current = savedTargetBanners;
                     currentShowN = fetchedUi.format_show_n ?? true;
                     currentDecimalN = fetchedUi.format_n_round ?? ctxPayload.n_digits ?? 0;
                     currentShowPct = fetchedUi.format_show_percent ?? true;
@@ -2709,6 +3598,18 @@ const CrossAnalysisPage = forwardRef(({ onUnsavedChange }, ref) => {
 
     useEffect(() => {
         const handlePageUpdate = () => {
+            if (pollingIntervalRef.current) {
+                clearInterval(pollingIntervalRef.current);
+                pollingIntervalRef.current = null;
+            }
+            isPollingInFlightRef.current = false;
+            activeBatchPayloadRef.current = null;
+            setGlobalAiRunning(false);
+            setGlobalAiProgress(null);
+            setGlobalAiResults({});
+            setGlobalAiSummaryOpen(false);
+            setIsAiPromptModalOpen(false);
+
             contextFetchedRef.current = false;
             isInitialSetupRef.current = true;
             isFirstLoadRef.current = true;
@@ -2763,13 +3664,309 @@ const CrossAnalysisPage = forwardRef(({ onUnsavedChange }, ref) => {
     const [globalAiRunning, setGlobalAiRunning] = useState(false);
     const [globalAiResults, setGlobalAiResults] = useState({});
     const pollingIntervalRef = useRef(null);
+    const isPollingInFlightRef = useRef(false);
+    const activeBatchPayloadRef = useRef(null);
 
+    const availableBannerGroups = useMemo(() => {
+        const groups = [
+            {
+                key: '__default_total__',
+                group: '전체',
+                displayGroup: '행=Base',
+                varId: 'total',
+                subItems: ['전체'],
+                isDefault: true
+            }
+        ];
 
+        const recodedVars = recodedVariablesRef.current || {};
+        let activeBannerVarIds = [];
 
-    const fetchAiSummaryStatus = async (triggerBatch = false) => {
+        if (selectedXInfo && selectedXInfo !== '__none__') {
+            activeBannerVarIds = [selectedXInfo];
+        } else {
+            const collected = new Set();
+            filteredBanners.forEach(b => {
+                const rawBanner = b.raw?.banner || b.raw?.config?.banner;
+                const rawBanners = b.raw?.banners || b.raw?.config?.banners;
+                if (rawBanner) {
+                    (Array.isArray(rawBanner) ? rawBanner : [rawBanner]).forEach(id => {
+                        if (id && String(id) !== String(b.id)) collected.add(String(id));
+                    });
+                }
+                if (rawBanners) {
+                    (Array.isArray(rawBanners) ? rawBanners : [rawBanners]).forEach(id => {
+                        if (id && String(id) !== String(b.id)) collected.add(String(id));
+                    });
+                }
+            });
+            if (collected.size > 0) {
+                activeBannerVarIds = Array.from(collected);
+            } else if (defaultBannerId) {
+                activeBannerVarIds = [defaultBannerId];
+            } else {
+                activeBannerVarIds = Object.keys(recodedVars).filter(key => {
+                    const id = String(recodedVars[key]?.id ?? key).trim().toLowerCase();
+                    return id === 'banner' || id.startsWith('banner_') || id.startsWith('overview_');
+                });
+            }
+        }
+
+        const groupMap = new Map();
+
+        activeBannerVarIds.forEach(bVarId => {
+            const bVar = recodedVars[bVarId];
+            if (!bVar || !Array.isArray(bVar.info)) return;
+
+            const infoList = bVar.info;
+            const hasExplicitSubGroups = infoList.some(
+                it => String(it?.label2 ?? '').trim() !== '' || String(it?.label3 ?? '').trim() !== ''
+            );
+
+            infoList.forEach(it => {
+                const subLabel = String(it?.label ?? '').trim();
+                if (!subLabel) return;
+
+                const l2 = String(it?.label2 ?? '').trim();
+                const l3 = String(it?.label3 ?? '').trim();
+                const logic = String(it?.logic ?? '').trim();
+
+                // 중분류/대분류가 지정된 배너에서 상단 단독 '전체' 행은 기본 카드(행=Base)와 중복되므로 제외
+                if (hasExplicitSubGroups && !l2 && !l3 && subLabel === '전체' && !logic) {
+                    return;
+                }
+
+                const isUngroupedBanner = !l2 && !l3;
+                const bannerTitle = String(bVar.label || bVar.name || bVar.id || bVarId).trim();
+                const rawGroup = isUngroupedBanner
+                    ? (bannerTitle || String(bVarId))
+                    : (l2 || l3);
+
+                let displayGroup = rawGroup;
+                if (rawGroup === '전체') {
+                    displayGroup = '행=Base';
+                } else {
+                    displayGroup = rawGroup.replace(/^배너\s*:\s*/, '');
+                }
+
+                let inferredVarId = String(it?.target_var || it?.var_id || '').trim();
+                if (!inferredVarId && logic) {
+                    const logicMatch = logic.match(/\b([A-Za-z_][A-Za-z0-9_]*)\s*(?:==|!=|>=|<=|>|<|\bin\b)/i);
+                    if (logicMatch && logicMatch[1]) {
+                        inferredVarId = logicMatch[1];
+                    }
+                }
+                if (!inferredVarId) {
+                    inferredVarId = String(bVar.id || bVarId);
+                }
+
+                const mapKey = `${bVarId}::${rawGroup}`;
+                if (!groupMap.has(mapKey)) {
+                    groupMap.set(mapKey, {
+                        key: mapKey,
+                        group: rawGroup,
+                        displayGroup,
+                        varId: inferredVarId,
+                        subItems: [],
+                        isDefault: false
+                    });
+                }
+                const entry = groupMap.get(mapKey);
+                if (!entry.subItems.includes(subLabel)) {
+                    entry.subItems.push(subLabel);
+                }
+            });
+        });
+
+        groupMap.forEach(val => {
+            if (val.subItems.length > 0) {
+                groups.push(val);
+            }
+        });
+
+        return groups;
+    }, [overviewPayload, filteredBanners, xInfoOptions, selectedXInfo, defaultBannerId]);
+
+    const buildDraftSelectionFromSaved = useCallback((groups, savedBanners) => {
+        if (Array.isArray(savedBanners) && savedBanners.length > 0) {
+            const mapped = {};
+            let totalMatched = 0;
+            groups.forEach(g => {
+                const matchedItems = new Set();
+                savedBanners.forEach(sb => {
+                    if (!sb || !Array.isArray(sb.subItems)) return;
+                    const sbGroup = String(sb.group ?? '').trim();
+                    const sbVarId = String(sb.varId ?? '').trim();
+                    const isMatch =
+                        (g.isDefault && (sbGroup === '전체' || sbGroup === '행=Base' || sbVarId === 'total')) ||
+                        (!g.isDefault && (
+                            sbGroup === g.group ||
+                            sbGroup === g.displayGroup ||
+                            (sbVarId && sbVarId === g.varId && (!sbGroup || sbGroup === g.group))
+                        ));
+                    if (isMatch) {
+                        sb.subItems.forEach(item => {
+                            const trimmed = String(item ?? '').trim();
+                            if (g.subItems.includes(trimmed)) {
+                                matchedItems.add(trimmed);
+                            }
+                        });
+                    }
+                });
+                if (matchedItems.size > 0) {
+                    mapped[g.key] = Array.from(matchedItems);
+                    totalMatched += matchedItems.size;
+                }
+            });
+            if (totalMatched > 0) {
+                return mapped;
+            }
+        }
+        return { '__default_total__': ['전체'] };
+    }, []);
+
+    const openAiPromptModal = useCallback(() => {
+        setAiModalInitialSelection(buildDraftSelectionFromSaved(availableBannerGroups, aiSummaryTargetBannersRef.current));
+        setIsAiPromptModalOpen(true);
+    }, [availableBannerGroups, buildDraftSelectionFromSaved]);
+
+    const aiSettingSummaryInfo = useMemo(() => {
+        const trimmedPrompt = (aiSummaryCustomPrompt || '').trim();
+        const bannersList = Array.isArray(aiSummaryTargetBanners) && aiSummaryTargetBanners.length > 0
+            ? aiSummaryTargetBanners
+            : [{ group: '전체', varId: 'total', subItems: ['전체'] }];
+
+        const totalSubCount = bannersList.reduce(
+            (acc, b) => acc + (Array.isArray(b?.subItems) ? b.subItems.length : 0),
+            0
+        );
+        const isOnlyDefaultTotal =
+            bannersList.length === 1 &&
+            (bannersList[0].group === '전체' || bannersList[0].group === '행=Base' || bannersList[0].varId === 'total') &&
+            Array.isArray(bannersList[0].subItems) &&
+            bannersList[0].subItems.length === 1 &&
+            bannersList[0].subItems[0] === '전체';
+
+        const hasCustomPrompt = trimmedPrompt.length > 0;
+        const hasCustomBanners = !isOnlyDefaultTotal;
+        const isCustom = hasCustomPrompt || hasCustomBanners;
+
+        let label = '공통 기본 지침 (행=Base)';
+        if (hasCustomPrompt && hasCustomBanners) {
+            label = `공통 맞춤 지침 · 배너 ${totalSubCount}건`;
+        } else if (hasCustomPrompt) {
+            label = '공통 맞춤 지침 · 행=Base';
+        } else if (hasCustomBanners) {
+            label = `공통 대상 배너 (${totalSubCount}건)`;
+        }
+
+        const bannerDesc = bannersList
+            .map(b => {
+                const gName = (b.group === '전체' || b.varId === 'total')
+                    ? '행=Base'
+                    : (String(b.group || '').startsWith('배너:') ? b.group : `배너:${b.group}`);
+                const subs = Array.isArray(b.subItems) ? b.subItems.join(', ') : '';
+                return `${gName}(${subs})`;
+            })
+            .join(' / ');
+
+        const tooltip = [
+            '[전체 AI 요약 공통 설정 기준]',
+            `• 대상 배너 (${totalSubCount}건): ${bannerDesc}`,
+            `• 추가 지침: ${hasCustomPrompt ? trimmedPrompt : '없음 (시스템 기본 지침)'}`,
+            '',
+            "※ 상단 '전체 AI 요약' 버튼에서 공통 설정을 변경할 수 있습니다."
+        ].join('\n');
+
+        return { isCustom, label, tooltip };
+    }, [aiSummaryCustomPrompt, aiSummaryTargetBanners]);
+
+    const persistAiPromptSettings = async (customPromptVal, targetBannersVal) => {
         const pageId = sessionStorage.getItem('pageId');
         const user = auth?.user?.userId;
-        if (!pageId || filteredBanners.length === 0) return;
+        if (!pageId || !user) return false;
+
+        const updatedUi = {
+            ...(uiSettingsRef.current || uiSettings || {}),
+            crosstab_ai_summary_custom_prompt: customPromptVal,
+            crosstab_ai_summary_target_banners: targetBannersVal
+        };
+
+        await savePageSettings.mutateAsync({
+            pageid: pageId,
+            user: user,
+            is_transpose: isTranspose,
+            ui_settings: updatedUi,
+            display_policy: {
+                ...updatedUi,
+                is_transpose: isTranspose
+            }
+        });
+
+        setUiSettings(updatedUi);
+        uiSettingsRef.current = updatedUi;
+        setAiSummaryCustomPrompt(customPromptVal);
+        aiSummaryCustomPromptRef.current = customPromptVal;
+        setAiSummaryTargetBanners(targetBannersVal);
+        aiSummaryTargetBannersRef.current = targetBannersVal;
+        return true;
+    };
+
+    const closeAiPromptModal = useCallback(() => {
+        setIsAiPromptModalOpen(false);
+    }, []);
+
+    const handleAiModalValidationAlert = useCallback((msg) => {
+        modal.showAlert('알림', msg);
+    }, [modal]);
+
+    const handleAiModalSaveOnly = async (trimmedPrompt, targetBannersPayload) => {
+        try {
+            const prevPrompt = aiSummaryCustomPromptRef.current || '';
+            const prevBannersJson = JSON.stringify(aiSummaryTargetBannersRef.current || null);
+            const nextBannersJson = JSON.stringify(targetBannersPayload || null);
+            const isSettingChanged = prevPrompt !== trimmedPrompt || prevBannersJson !== nextBannersJson;
+
+            await persistAiPromptSettings(trimmedPrompt, targetBannersPayload);
+            if (isSettingChanged) {
+                setGlobalAiSummaryOpen(false);
+                setGlobalAiResults({});
+            }
+            modal.showAlert('알림', 'AI 요약 분석 지침 및 대상 배너 설정이 저장되었습니다.');
+        } catch (err) {
+            console.error('AI 요약 설정 저장 실패:', err);
+            modal.showAlert('오류', '설정 저장 중 오류가 발생했습니다.');
+        }
+    };
+
+    const handleAiModalSaveAndRunBatch = async (trimmedPrompt, targetBannersPayload) => {
+        try {
+            await persistAiPromptSettings(trimmedPrompt, targetBannersPayload);
+            setIsAiPromptModalOpen(false);
+            if (filteredBanners.length > 0) {
+                setGlobalAiRunning(true);
+                setGlobalAiProgress(0);
+            }
+            setGlobalAiResults({});
+            setGlobalAiSummaryOpen(true);
+            await fetchAiSummaryStatus(true, {
+                customPrompt: trimmedPrompt,
+                targetBanners: targetBannersPayload
+            });
+        } catch (err) {
+            console.error('전체 AI 재요약 실행 실패:', err);
+            setGlobalAiRunning(false);
+            modal.showAlert('오류', '전체 AI 요약 실행 중 오류가 발생했습니다.');
+        }
+    };
+
+    const fetchAiSummaryStatus = async (triggerBatch = false, overrideAiConfig = null) => {
+        const pageId = sessionStorage.getItem('pageId');
+        const user = auth?.user?.userId;
+        if (!pageId || filteredBanners.length === 0) {
+            if (triggerBatch) setGlobalAiRunning(false);
+            return;
+        }
 
         let bannerVarList = [];
         if (selectedXInfo && selectedXInfo !== '__none__') {
@@ -2812,19 +4009,36 @@ const CrossAnalysisPage = forwardRef(({ onUnsavedChange }, ref) => {
             };
         });
 
-        const payload = {
+        const resolvedCustomPrompt = overrideAiConfig
+            ? (overrideAiConfig.customPrompt ?? '')
+            : (aiSummaryCustomPromptRef.current ?? '');
+        const resolvedTargetBanners = overrideAiConfig
+            ? overrideAiConfig.targetBanners
+            : aiSummaryTargetBannersRef.current;
+
+        const baseJobPayload = {
             pageId: pageId,
             filterExpression: filterExpression || "",
             weightCol: selectedWeight === '없음' ? "" : selectedWeight,
             model: selectedModel || models[0]?.value || "",
             variables: variablesPayload,
             user: user,
+            customPrompt: resolvedCustomPrompt,
+            targetBanners: Array.isArray(resolvedTargetBanners)
+                ? resolvedTargetBanners
+                : [{ group: '전체', varId: 'total', subItems: ['전체'] }]
+        };
+
+        const payload = {
+            ...baseJobPayload,
             triggerBatch: triggerBatch
         };
 
         try {
             if (triggerBatch) {
+                stopPolling();
                 setGlobalAiRunning(true);
+                activeBatchPayloadRef.current = baseJobPayload;
             }
             const res = await getCrosstabAiSummaryAll.mutateAsync(payload);
             if (String(res?.success) === '777' && res?.resultjson) {
@@ -2834,10 +4048,15 @@ const CrossAnalysisPage = forwardRef(({ onUnsavedChange }, ref) => {
                 setGlobalAiResults(data.results || {});
 
                 if (data.running) {
+                    if (!activeBatchPayloadRef.current) {
+                        activeBatchPayloadRef.current = baseJobPayload;
+                    }
                     startPolling();
                 } else {
                     stopPolling();
                 }
+            } else if (triggerBatch) {
+                stopPolling();
             }
         } catch (err) {
             console.error("AI 요약 조회 오류:", err);
@@ -2850,74 +4069,32 @@ const CrossAnalysisPage = forwardRef(({ onUnsavedChange }, ref) => {
 
     const startPolling = () => {
         if (pollingIntervalRef.current) return;
+        isPollingInFlightRef.current = false;
         pollingIntervalRef.current = setInterval(async () => {
-            const pageId = sessionStorage.getItem('pageId');
-            const user = auth?.user?.userId;
-            if (!pageId || filteredBanners.length === 0) {
+            if (isPollingInFlightRef.current) return;
+            const currentPageId = sessionStorage.getItem('pageId');
+            const basePayload = activeBatchPayloadRef.current;
+            if (!currentPageId || !basePayload || basePayload.pageId !== currentPageId) {
                 stopPolling();
                 return;
             }
 
-            let bannerVarList = [];
-            if (selectedXInfo && selectedXInfo !== '__none__') {
-                bannerVarList = [selectedXInfo];
-            } else {
-                const allBanners = new Set();
-                filteredBanners.forEach(b => {
-                    const rawBanner = b.raw?.banner || b.raw?.config?.banner;
-                    const rawBanners = b.raw?.banners || b.raw?.config?.banners;
-                    if (rawBanner) {
-                        if (Array.isArray(rawBanner)) rawBanner.forEach(x => allBanners.add(x));
-                        else allBanners.add(rawBanner);
-                    }
-                    if (rawBanners) {
-                        if (Array.isArray(rawBanners)) rawBanners.forEach(x => allBanners.add(x));
-                        else allBanners.add(rawBanners);
-                    }
-                });
-                if (allBanners.size > 0) {
-                    bannerVarList = Array.from(allBanners);
-                } else if (defaultBannerId) {
-                    bannerVarList = [defaultBannerId];
-                }
-            }
-
-            const recodedVars = recodedVariablesRef.current || {};
-            const variablesPayload = Object.keys(recodedVars).map(key => {
-                const item = recodedVars[key];
-                let bannerVal = bannerVarList;
-                if (item && item.banner) {
-                    if (Array.isArray(item.banner)) {
-                        bannerVal = item.banner;
-                    } else if (typeof item.banner === 'string' && item.banner.trim() !== '') {
-                        bannerVal = [item.banner];
-                    }
-                }
-                return {
-                    variableId: key,
-                    banner: bannerVal
-                };
-            });
-
             const payload = {
-                pageId: pageId,
-                filterExpression: filterExpression || "",
-                weightCol: selectedWeight === '없음' ? "" : selectedWeight,
-                model: selectedModel || models[0]?.value || "",
-                variables: variablesPayload,
-                user: user,
+                ...basePayload,
                 triggerBatch: false
             };
 
+            isPollingInFlightRef.current = true;
             try {
                 const res = await getCrosstabAiSummaryAll.mutateAsync(payload);
+                if (!pollingIntervalRef.current) return;
                 if (String(res?.success) === '777' && res?.resultjson) {
                     const data = res.resultjson;
                     setGlobalAiProgress(data.progress ?? null);
                     setGlobalAiRunning(data.running ?? false);
                     setGlobalAiResults(data.results || {});
 
-                    if (!data.running || data.progress >= 100) {
+                    if (!data.running) {
                         stopPolling();
                     }
                 } else {
@@ -2926,6 +4103,8 @@ const CrossAnalysisPage = forwardRef(({ onUnsavedChange }, ref) => {
             } catch (err) {
                 console.error("Polling error:", err);
                 stopPolling();
+            } finally {
+                isPollingInFlightRef.current = false;
             }
         }, 2000);
     };
@@ -2935,25 +4114,34 @@ const CrossAnalysisPage = forwardRef(({ onUnsavedChange }, ref) => {
             clearInterval(pollingIntervalRef.current);
             pollingIntervalRef.current = null;
         }
+        isPollingInFlightRef.current = false;
         setGlobalAiRunning(false);
     };
 
     const handleStopGlobalAi = async () => {
+        const snapshotPayload = activeBatchPayloadRef.current;
         stopPolling();
+        activeBatchPayloadRef.current = null;
         setGlobalAiProgress(null);
         setGlobalAiSummaryOpen(false);
         setGlobalAiRunning(false);
 
-        const pageId = sessionStorage.getItem('pageId');
-        const user = auth?.user?.userId;
+        const pageId = snapshotPayload?.pageId || sessionStorage.getItem('pageId');
+        const user = snapshotPayload?.user || auth?.user?.userId;
         if (!pageId || !user) return;
 
         const payload = {
             pageId: pageId,
             user: user,
-            filterExpression: filterExpression || "",
-            weightCol: selectedWeight === '없음' ? "" : selectedWeight,
-            model: selectedModel || models[0]?.value || ""
+            filterExpression: snapshotPayload ? snapshotPayload.filterExpression : (filterExpression || ""),
+            weightCol: snapshotPayload ? snapshotPayload.weightCol : (selectedWeight === '없음' ? "" : selectedWeight),
+            model: snapshotPayload ? snapshotPayload.model : (selectedModel || models[0]?.value || ""),
+            customPrompt: snapshotPayload ? snapshotPayload.customPrompt : (aiSummaryCustomPromptRef.current ?? ""),
+            targetBanners: snapshotPayload?.targetBanners || (
+                Array.isArray(aiSummaryTargetBannersRef.current)
+                    ? aiSummaryTargetBannersRef.current
+                    : [{ group: '전체', varId: 'total', subItems: ['전체'] }]
+            )
         };
 
         try {
@@ -4130,6 +5318,7 @@ const CrossAnalysisPage = forwardRef(({ onUnsavedChange }, ref) => {
                                                     weight_variable: targetWeight === '없음' ? null : targetWeight
                                                 };
                                                 setUiSettings(newUi);
+                                                uiSettingsRef.current = newUi;
 
                                                 isSavingDirectlyRef.current = true;
                                                 try {
@@ -4249,12 +5438,9 @@ const CrossAnalysisPage = forwardRef(({ onUnsavedChange }, ref) => {
                             </button>
                         </div>
                     ) : (
-                        /* 전체 AI 요약 활성 버튼 */
+                        /* 전체 AI 요약 활성 버튼 (클릭 시 지침 및 대상 배너 설정 모달 오픈) */
                         <button
-                            onClick={async () => {
-                                setGlobalAiSummaryOpen(true);
-                                await fetchAiSummaryStatus(true);
-                            }}
+                            onClick={openAiPromptModal}
                             style={{
                                 color: 'var(--srt-primary-500)',
                                 border: '1px solid var(--srt-primary-300)',
@@ -4987,6 +6173,9 @@ const CrossAnalysisPage = forwardRef(({ onUnsavedChange }, ref) => {
                                 globalAiResult={globalAiResults[banner.id] || null}
                                 globalAiRunning={globalAiRunning}
                                 isTranspose={isTranspose}
+                                aiSummaryCustomPrompt={aiSummaryCustomPrompt}
+                                aiSummaryTargetBanners={aiSummaryTargetBanners}
+                                aiSettingSummaryInfo={aiSettingSummaryInfo}
                             />
                         ))}
                     </div>
@@ -5664,6 +6853,18 @@ const CrossAnalysisPage = forwardRef(({ onUnsavedChange }, ref) => {
                     </div>
                 </div>
             )}
+
+            {/* AI 요약 분석 지침 및 대상 배너 설정 모달 (독립 상태 메모이즈드 컴포넌트) */}
+            <AiSummaryPromptModal
+                isOpen={isAiPromptModalOpen}
+                onClose={closeAiPromptModal}
+                availableBannerGroups={availableBannerGroups}
+                initialPrompt={aiSummaryCustomPrompt}
+                initialSelection={aiModalInitialSelection}
+                onSaveOnly={handleAiModalSaveOnly}
+                onSaveAndRunBatch={handleAiModalSaveAndRunBatch}
+                onValidationAlert={handleAiModalValidationAlert}
+            />
 
             <Toast
                 show={toast.show}
