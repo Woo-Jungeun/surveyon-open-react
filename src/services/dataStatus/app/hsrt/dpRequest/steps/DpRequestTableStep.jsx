@@ -852,6 +852,11 @@ body .dp-mini-dropdown-popup .k-list-item:hover {
     background: var(--srt-primary-50) !important;
     color: var(--srt-primary-600) !important;
 }
+body:not(:has(.ps-modal-overlay)):not(:has(.pp-modal-overlay)) .k-animation-container.k-animation-container-shown .k-popup.dp-tooltip-clean-popup,
+body:not(:has(.ps-modal-overlay)):not(:has(.pp-modal-overlay)) .k-animation-container .k-popup.dp-tooltip-clean-popup,
+html body .k-animation-container.k-animation-container-shown .k-popup.dp-tooltip-clean-popup,
+html body .k-animation-container:has(.dp-tooltip-clean-popup),
+html body .k-animation-container:has(.dp-tooltip-clean-popup) .k-popup,
 html[data-theme] .k-animation-container .k-popup.dp-tooltip-clean-popup,
 body[data-theme] .k-animation-container .k-popup.dp-tooltip-clean-popup,
 html .k-animation-container .k-popup.dp-tooltip-clean-popup,
