@@ -8,10 +8,12 @@ import { modalContext } from "@/components/common/Modal.jsx";
 import { LoginApi } from "@/services/login/LoginApi.js";
 import { useSelector } from "react-redux";
 import { useCookies } from "react-cookie";
+import { isCustomerDomain, isCustomerPortalMode } from "@/common/utils/customerDomain";
 
 const Login = () => {
     const navigate = useNavigate();
     const location = useLocation();
+    const isCsLogin = isCustomerPortalMode();
     const [formData, setFormData] = useState({
         user: localStorage.getItem("savedId") || "",
         pass: ""
@@ -26,10 +28,10 @@ const Login = () => {
 
     // 고객 브라우저로 한 번 로그인한 이력이 있다면, 다른 로그인 화면 등 접근 시 고객 전용 로그인으로 막음
     useEffect(() => {
-        // 이미 로그인된 상태에서 /login 또는 /cs 에 접근하면 바로 메인화면으로 리다이렉트
+        // 이미 로그인된 상태에서 로그인 화면에 접근하면 바로 메인화면으로 리다이렉트
         const isLoggedIn = auth?.isLogin && cookies?.TOKEN;
         if (isLoggedIn) {
-            const isCustomer = sessionStorage.getItem("groupcode") === "999999991";
+            const isCustomer = isCustomerDomain() || sessionStorage.getItem("groupcode") === "999999991";
             let targetPath = "/";
             if (isCustomer) {
                 targetPath = "/data_status/hsrt/cross_analysis";
@@ -66,7 +68,7 @@ const Login = () => {
             pass: formData.pass
         };
 
-        const result = location.pathname === "/cs"
+        const result = isCsLogin
             ? await loginCsMutation.mutateAsync({
                 user: formData.user
             })
@@ -107,7 +109,7 @@ const Login = () => {
             <div className="dot-pattern"></div>
 
             {/* 뒤로가기 버튼 */}
-            {location.pathname !== "/cs" && (
+            {!isCsLogin && (
                 <div className="login-back-area">
                     <button className="login-back-button" onClick={() => navigate('/')}>
                         <ArrowLeft size={16} />
@@ -155,7 +157,7 @@ const Login = () => {
                                 </div>
                             </div>
 
-                            {location.pathname !== "/cs" && (
+                            {!isCsLogin && (
                                 <div className="login-field">
                                     <label>비밀번호</label>
                                     <div className="login-input-wrap">

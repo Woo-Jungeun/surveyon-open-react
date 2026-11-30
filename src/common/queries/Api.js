@@ -1,8 +1,10 @@
 import { apiAxios } from "@/config/axios/Axios.jsx";
 import moment from "moment";
 
-const isTestHost = typeof window !== 'undefined' && (window.location.hostname.includes('stest') || window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1');
-const DEFAULT_API_HOST = isTestHost ? "https://stest.hrc.kr" : "https://s.hrc.kr";
+const isLocalHost = typeof window !== 'undefined' && (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1');
+const DEFAULT_API_HOST = isLocalHost
+    ? "https://stest.hrc.kr"
+    : (typeof window !== 'undefined' && window.location.origin ? window.location.origin : "https://s.hrc.kr");
 const DEFAULT_API_CONFIG = {
     EX_API_BASE_URL: "https://son.hrc.kr/o",
     API_BASE_URL_OPENAI: `${DEFAULT_API_HOST}/APIs/o`,

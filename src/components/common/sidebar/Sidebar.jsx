@@ -10,6 +10,7 @@ import { persistor } from "@/common/redux/store/StorePersist.jsx";
 import { LoginApi } from "@/services/login/LoginApi.js";
 import { logMenuEnter } from "@/services/mainList/MainListApi.js";
 import ProPermissionModal from "./ProPermissionModal.jsx";
+import { getLoginRedirectPath } from "@/common/utils/customerDomain";
 import "./Sidebar.css";
 
 /**
@@ -218,7 +219,7 @@ const Sidebar = ({
                                 removeCookie("TOKEN", { path: "/" });
                                 sessionStorage.clear();
                                 localStorage.removeItem("hsrtCustomerState");
-                                navigate(isCustomer ? "/cs" : "/login");
+                                navigate(getLoginRedirectPath(isCustomer));
                             } else {
                                 modal.showAlert("알림", "로그아웃 실패");
                             }

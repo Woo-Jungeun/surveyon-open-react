@@ -1,0 +1,70 @@
+/**
+ * H-SRT 고객 전용 도메인 판별 및 리다이렉트 유틸리티
+ * - 운영 고객 도메인: https://scs.hrc.kr
+ * - 테스트 고객 도메인: https://scstest.hrc.kr
+ */
+export const CUSTOMER_PROD_HOST = "scs.hrc.kr";
+export const CUSTOMER_TEST_HOST = "scstest.hrc.kr";
+export const CUSTOMER_HOSTNAMES = [CUSTOMER_PROD_HOST, CUSTOMER_TEST_HOST];
+
+/**
+ * 현재 접속한 호스트가 고객 전용 도메인(scs.hrc.kr / scstest.hrc.kr)인지 판별
+ */
+export function isCustomerDomain() {
+    if (typeof window === "undefined") return false;
+    const hostname = (window.location.hostname || "").toLowerCase();
+    return (
+        CUSTOMER_HOSTNAMES.includes(hostname) ||
+        hostname.startsWith("scs.") ||
+        hostname.startsWith("scstest.")
+    );
+}
+
+/**
+ * 로컬 개발 환경(localhost / 127.0.0.1)에서 /cs 또는 ?cs=1 로 고객 로그인 화면을 테스트하는 경우를 포함한 판별
+ */
+export function isCustomerPortalMode() {
+    if (isCustomerDomain()) return true;
+    if (typeof window === "undefined") return false;
+    const hostname = (window.location.hostname || "").toLowerCase();
+    const isLocal = hostname === "localhost" || hostname === "127.0.0.1";
+    if (!isLocal) return false;
+    const params = new URLSearchParams(window.location.search || "");
+    return window.location.pathname === "/cs" || params.get("cs") === "1";
+}
+
+/**
+ * 기존 /cs 북마크로 직원 도메인(s.hrc.kr/cs, stest.hrc.kr/cs)에 접근했을 때 이동시킬 신규 고객 도메인 URL 반환
+ */
+export function getTargetCustomerOrigin() {
+    if (typeof window === "undefined") return null;
+    const hostname = (window.location.hostname || "").toLowerCase();
+    if (hostname === "stest.hrc.kr") {
+        return `https://${CUSTOMER_TEST_HOST}`;
+    }
+    if (hostname === "s.hrc.kr") {
+        return `https://${CUSTOMER_PROD_HOST}`;
+    }
+    return null;
+}
+
+/**
+ * 로그아웃 또는 세션 만료 시 이동할 로그인 경로 반환
+ * - 고객 도메인(scs.hrc.kr / scstest.hrc.kr): "/"
+ * - 로컬 개발 환경에서 고객 세션으로 테스트 중인 경우: "/cs"
+ * - 일반 직원 도메인(s.hrc.kr / stest.hrc.kr): "/login"
+ */
+export function getLoginRedirectPath(wasCustomerSession = false) {
+    if (isCustomerDomain()) {
+        return "/";
+    }
+    if (typeof window !== "undefined") {
+        const hostname = (window.location.hostname || "").toLowerCase();
+        const isLocal = hostname === "localhost" || hostname === "127.0.0.1";
+        if (isLocal && wasCustomerSession) {
+            return "/cs";
+        }
+    }
+    return "/login";
+}
+

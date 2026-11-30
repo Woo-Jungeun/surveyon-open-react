@@ -13,12 +13,13 @@ function getCookie(name) {
 }
 
 export function getAnalysisApiBase() {
-  const isTestHost =
+  const isLocalHost =
     typeof window !== "undefined" &&
-    (window.location.hostname.includes("stest") ||
-      window.location.hostname === "localhost" ||
+    (window.location.hostname === "localhost" ||
       window.location.hostname === "127.0.0.1");
-  const fallbackHost = isTestHost ? "https://stest.hrc.kr" : "https://s.hrc.kr";
+  const fallbackHost = isLocalHost
+    ? "https://stest.hrc.kr"
+    : (typeof window !== "undefined" && window.location.origin ? window.location.origin : "https://s.hrc.kr");
   const rawBase =
     (typeof window !== "undefined" && window.API_CONFIG?.API_BASE_URL_OPENAI) ||
     `${fallbackHost}/APIs/o`;

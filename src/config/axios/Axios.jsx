@@ -2,6 +2,7 @@ import axios from "axios";
 import { persistor } from "@/common/redux/store/StorePersist.jsx";
 import store from "@/common/redux/store/Store";
 import { AES256 } from "@/common/utils/AES256";
+import { getLoginRedirectPath } from "@/common/utils/customerDomain";
 
 /** 모드별 baseURL 계산 (dev: 프록시 타도록 "/o", prod: 절대 URL) */
 function joinURL(base, path) {
@@ -223,9 +224,10 @@ apiAxios.interceptors.response.use(function (response) {
         persistor.purge();
         deleteCookie("TOKEN", { path: "/" });
         deleteCookie("X-Auth-Token", { path: "/" });
+        const __wasCs = sessionStorage.getItem("groupcode") === "999999991";
         sessionStorage.clear();
         localStorage.removeItem("hsrtCustomerState");
-        window.location.href = "/login";
+        window.location.href = getLoginRedirectPath(__wasCs);
     }
     if (data.errorCode === "404") {
         // url Not Found 화면 이동(NS_ER_CT_01: url 찾을 수 없음)
@@ -247,9 +249,10 @@ apiAxios.interceptors.response.use(function (response) {
             await persistor.purge();
             deleteCookie("TOKEN", { path: "/" });
             deleteCookie("X-Auth-Token", { path: "/" });
-            sessionStorage.clear();
+            const __wasCs = sessionStorage.getItem("groupcode") === "999999991";
+        sessionStorage.clear();
             localStorage.removeItem("hsrtCustomerState");
-            window.location.href = "/login";
+            window.location.href = getLoginRedirectPath(__wasCs);
             return Promise.reject(error);
         }
 

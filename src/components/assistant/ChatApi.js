@@ -31,7 +31,7 @@ export const getChatBaseUrl = (customBase) => {
     return customBase.trim().replace(/\/+$/, '');
   }
 
-  // 설문온 매뉴얼 백엔드 사내 표준 기본값 
+  // 설문온 매뉴얼 백엔드 사내 표준 기본값 (동일 오리진 호출)
   return '/APIs/m';
 };
 

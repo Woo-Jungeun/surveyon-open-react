@@ -8,6 +8,7 @@ import { modalContext } from "@/components/common/Modal.jsx";
 import { AES256 } from "@/common/utils/AES256"
 import { useNavigate, useLocation } from "react-router-dom";
 import { persistor } from "@/common/redux/store/StorePersist.jsx";
+import { getLoginRedirectPath } from "@/common/utils/customerDomain";
 
 export function LoginApi() {
     const dispatch = useDispatch();
@@ -222,7 +223,7 @@ export function LoginApi() {
                         removeCookie("TOKEN", { path: "/" });
                         removeCookie("X-Auth-Token", { path: "/" });
                         sessionStorage.clear();
-                        navigate(isCustomer ? "/cs" : "/login");
+                        navigate(getLoginRedirectPath(isCustomer));
                     }
                 } catch (e) {
                     console.error("Token validation error", e);
@@ -235,7 +236,7 @@ export function LoginApi() {
                 removeCookie("TOKEN", { path: "/" });
                 removeCookie("X-Auth-Token", { path: "/" });
                 sessionStorage.clear();
-                navigate(isCustomer ? "/cs" : "/login");
+                navigate(getLoginRedirectPath(isCustomer));
             }
         }
     );

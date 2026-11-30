@@ -27,11 +27,32 @@ import SingleCrosstabViewerPage from "@/services/dataStatus/app/hsrt/aiReport/Si
 import VariableListPage from "@/services/dataManagement/app/mapManagement/VariableListPage";
 import QuestionsInfoPage from "@/services/dataStatus/app/hsrt/dpRequest/steps/QuestionsInfoPage";
 import SurveyonAssistant from "@/components/assistant";
+import { isCustomerDomain, getTargetCustomerOrigin } from "@/common/utils/customerDomain";
+
+function LegacyCsRedirect() {
+  useEffect(() => {
+    const targetOrigin = getTargetCustomerOrigin();
+    if (targetOrigin) {
+      window.location.replace(targetOrigin);
+    }
+  }, []);
+
+  if (isCustomerDomain()) {
+    return <Navigate to="/" replace />;
+  }
+  if (getTargetCustomerOrigin()) {
+    return null;
+  }
+  // 로컬 개발(localhost) 환경에서는 테스트 편의를 위해 로그인 화면 허용
+  return <Login />;
+}
 
 function App() {
   const [cookies] = useCookies();
   const auth = useSelector((store) => store.auth);
   const isLoggedIn = auth?.isLogin && cookies?.TOKEN;
+  const onCustomerDomain = isCustomerDomain();
+  const unauthFallbackPath = onCustomerDomain ? "/" : "/login";
 
   // 브라우저를 닫았다 열어서 sessionStorage가 비어있는 경우 (Redux/Token은 유지됨), 
   // H-SRT 고객이라면 localStorage에 저장해둔 백업 상태를 복원합니다.
@@ -87,9 +108,9 @@ function App() {
             및 로그인된 내부 페이지 - MainLayout 적용 (Global CSS 포함)
         ---------------------------- */}
         <Route element={<MainLayout />}>
-          <Route path="/" element={<HomePage />} />
-          <Route path="/login" element={<Login />} />
-          <Route path="/cs" element={<Login />} />
+          <Route path="/" element={onCustomerDomain ? <Login /> : <HomePage />} />
+          <Route path="/login" element={onCustomerDomain ? <Navigate to="/" replace /> : <Login />} />
+          <Route path="/cs" element={<LegacyCsRedirect />} />
           <Route path="/board/notice" element={<BoardList type="notice" />} />
           <Route path="/board/patchnotes" element={<BoardList type="patchnotes" />} />
           <Route path="/board/:type/write" element={<BoardWrite />} />
@@ -114,13 +135,13 @@ function App() {
               <Route path="/field_management/*" element={<FieldManagementRoutes />} />
             </>
           ) : (
-            // 로그인 안 되어 있는데 내부 메뉴 접근 시 → /login 으로 이동
+            // 로그인 안 되어 있는데 내부 메뉴 접근 시 → 고객 도메인은 "/", 일반 도메인은 "/login" 으로 이동
             <>
-              <Route path="/project/*" element={<Navigate to="/login" replace />} />
-              <Route path="/ai_open_analysis/*" element={<Navigate to="/login" replace />} />
-              <Route path="/data_status/*" element={<Navigate to="/login" replace />} />
-              <Route path="/data_management/*" element={<Navigate to="/login" replace />} />
-              <Route path="/field_management/*" element={<Navigate to="/login" replace />} />
+              <Route path="/project/*" element={<Navigate to={unauthFallbackPath} replace />} />
+              <Route path="/ai_open_analysis/*" element={<Navigate to={unauthFallbackPath} replace />} />
+              <Route path="/data_status/*" element={<Navigate to={unauthFallbackPath} replace />} />
+              <Route path="/data_management/*" element={<Navigate to={unauthFallbackPath} replace />} />
+              <Route path="/field_management/*" element={<Navigate to={unauthFallbackPath} replace />} />
             </>
           )}
 
@@ -134,7 +155,7 @@ function App() {
         <Route path="/excel_guide" element={<ExcelGuidePage />} />
         <Route path="/dp_request_preview" element={<DpRequestPreviewPopup />} />
         <Route path="/crosstab-single-view" element={<SingleCrosstabViewerPage />} />
-        <Route path="/variable_list" element={isLoggedIn ? <VariableListPage /> : <Navigate to="/login" replace />} />
+        <Route path="/variable_list" element={isLoggedIn ? <VariableListPage /> : <Navigate to={unauthFallbackPath} replace />} />
         <Route path="/questions_info" element={<QuestionsInfoPage />} />
         <Route path="/questions-info" element={<QuestionsInfoPage />} />
 
