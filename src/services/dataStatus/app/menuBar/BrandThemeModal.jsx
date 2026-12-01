@@ -9,6 +9,7 @@ import { modalContext } from "@/components/common/Modal.jsx";
 import {
   BrandThemeApi,
   fetchProjectBrandThemeFromApi,
+  saveProjectBrandThemeToApi,
   syncTableThemeToDpTableSave,
 } from "./BrandThemeApi.js";
 import "./BrandThemeModal.css";
@@ -593,6 +594,127 @@ export function loadAndApplySavedBrandTheme(projectnum, userId = "") {
   });
 
   return cached;
+}
+
+/**
+ * [DP의뢰서 > 표 설정 > 표 디자인] 저장 또는 .md 테마 불러오기 시
+ * 표 테마 색상(ui_settings)을 H-SRT 레이아웃(--srt-brand*), 차트, AI 보고서, HTheme DB에 공통 동기화
+ */
+export function syncUnifiedThemeFromTableRender(renderSettings = {}, meta = {}) {
+  if (typeof window === "undefined") return null;
+  const targetPn =
+    meta.projectnum ||
+    (typeof sessionStorage !== "undefined" ? sessionStorage.getItem("projectnum") || sessionStorage.getItem("merge_pn") : "") ||
+    "";
+  const targetProjectName =
+    meta.projectname ||
+    (typeof sessionStorage !== "undefined" ? sessionStorage.getItem("projectname") : "") ||
+    "";
+  const targetUser =
+    meta.userId ||
+    (typeof sessionStorage !== "undefined" ? sessionStorage.getItem("userId") : "") ||
+    "";
+
+  const isHex = (v) => /^#([A-Fa-f0-9]{3}|[A-Fa-f0-9]{6})$/.test(String(v || "").trim());
+  const rawPrimary = String(renderSettings?.theme_primary || "").trim().toUpperCase();
+  const isNeutralOrLightTable = !isHex(rawPrimary) || getRelativeLuminance(rawPrimary) > 0.78;
+  const isSulmunonDefault = rawPrimary === "#2563EB";
+  const isDefault = isNeutralOrLightTable || isSulmunonDefault;
+
+  let primary = "#2563EB";
+  let secondary = "#3B82F6";
+  let surface = "#EFF6FF";
+
+  if (!isDefault) {
+    primary = rawPrimary;
+    const rawSecondary = String(renderSettings?.theme_header_group_bg || "").trim().toUpperCase();
+    secondary =
+      isHex(rawSecondary) && getRelativeLuminance(rawSecondary) <= 0.78 && rawSecondary !== primary
+        ? rawSecondary
+        : mixHex(primary, "#FFFFFF", 0.82);
+
+    const rawSurface = String(
+      renderSettings?.theme_stub_group_bg || renderSettings?.theme_stripe || ""
+    )
+      .trim()
+      .toUpperCase();
+    surface =
+      isHex(rawSurface) && getRelativeLuminance(rawSurface) >= 0.8
+        ? rawSurface
+        : mixHex(primary, "#FFFFFF", 0.08);
+  }
+
+  const tableThemeKeys = [
+    "theme_primary",
+    "theme_primary_fg",
+    "theme_header_group_bg",
+    "theme_header_group_fg",
+    "theme_stub_header_bg",
+    "theme_stub_header_fg",
+    "theme_stub_group_bg",
+    "theme_stub_group_fg",
+    "theme_stub_leaf_bg",
+    "theme_stub_leaf_fg",
+    "theme_bg",
+    "theme_stripe",
+    "theme_text",
+    "theme_text_muted",
+    "theme_base_bg",
+    "theme_base_fg",
+    "theme_etc_bg",
+    "theme_etc_fg",
+    "theme_group_preset_bg",
+    "theme_group_preset_fg",
+  ];
+
+  const extractedTableTheme = {};
+  tableThemeKeys.forEach((k) => {
+    if (renderSettings?.[k] !== undefined) {
+      extractedTableTheme[k] = renderSettings[k];
+    }
+  });
+
+  const payload = {
+    user: targetUser,
+    projectnum: targetPn || "DEFAULT",
+    projectname: targetProjectName,
+    primary,
+    secondary,
+    surface,
+    isDefault,
+    extractedPalette: [],
+    tableThemeJson: isDefault
+      ? { ...DEFAULT_PRESET_TABLE_THEMES.SULMUNON_BLUE, ...extractedTableTheme }
+      : extractedTableTheme,
+    updatedAt: new Date().toISOString(),
+  };
+
+  try {
+    if (targetPn) {
+      localStorage.removeItem(`${PENDING_TABLE_THEME_PREFIX}${targetPn}`);
+      if (isDefault) {
+        localStorage.removeItem(`${STORAGE_PREFIX}${targetPn}`);
+      } else {
+        localStorage.setItem(`${STORAGE_PREFIX}${targetPn}`, JSON.stringify(payload));
+      }
+    }
+  } catch (e) {
+    // ignore storage errors
+  }
+
+  applyProjectBrandTheme(isDefault ? null : payload);
+
+  if (targetPn) {
+    saveProjectBrandThemeToApi(payload);
+  }
+
+  window.dispatchEvent(
+    new CustomEvent("srtBrandThemeUpdated", {
+      detail: { ...payload, tableSaved: true, fromTableSettings: true },
+    })
+  );
+
+  return payload;
 }
 
 function readInitialThemeSync(projectnum) {

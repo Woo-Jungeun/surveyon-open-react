@@ -1047,7 +1047,6 @@ const AppSidebar = ({ service, onOpenProjectModal, id = "app-sidebar", ...restSi
         moduleItems={moduleItems}
         extraActions={computedExtraActions}
         bottomActions={computedBottomActions}
-        onOpenBrandTheme={currentMode === "hsrt" ? () => setIsBrandThemeModalOpen(true) : undefined}
         {...restSidebarProps}
       />
 

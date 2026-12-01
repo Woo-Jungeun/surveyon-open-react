@@ -60,8 +60,175 @@ export const CHART_PALETTES = {
     ]
 };
 
+function parseHexToRgb(hex) {
+    const clean = String(hex || "#2563EB").replace("#", "").trim();
+    const full = clean.length === 3
+        ? clean.split("").map((c) => c + c).join("")
+        : clean.padEnd(6, "0").slice(0, 6);
+    const r = parseInt(full.slice(0, 2), 16);
+    const g = parseInt(full.slice(2, 4), 16);
+    const b = parseInt(full.slice(4, 6), 16);
+    return [
+        Number.isNaN(r) ? 37 : r,
+        Number.isNaN(g) ? 99 : g,
+        Number.isNaN(b) ? 235 : b,
+    ];
+}
+
+function rgbArrToHex(r, g, b) {
+    return (
+        "#" +
+        [r, g, b]
+            .map((v) => Math.max(0, Math.min(255, Math.round(v))).toString(16).padStart(2, "0"))
+            .join("")
+            .toUpperCase()
+    );
+}
+
+function rgbToHslObj(r, g, b) {
+    const rn = r / 255;
+    const gn = g / 255;
+    const bn = b / 255;
+    const max = Math.max(rn, gn, bn);
+    const min = Math.min(rn, gn, bn);
+    let h = 0;
+    let s = 0;
+    const l = (max + min) / 2;
+    if (max !== min) {
+        const d = max - min;
+        s = l > 0.5 ? d / (2 - max - min) : d / (max + min);
+        switch (max) {
+            case rn:
+                h = (gn - bn) / d + (gn < bn ? 6 : 0);
+                break;
+            case gn:
+                h = (bn - rn) / d + 2;
+                break;
+            default:
+                h = (rn - gn) / d + 4;
+                break;
+        }
+        h /= 6;
+    }
+    return { h: h * 360, s: s * 100, l: l * 100 };
+}
+
+function hslToHex(h, s, l) {
+    const hn = ((h % 360) + 360) % 360;
+    const sn = Math.max(0, Math.min(100, s)) / 100;
+    const ln = Math.max(0, Math.min(100, l)) / 100;
+    const c = (1 - Math.abs(2 * ln - 1)) * sn;
+    const x = c * (1 - Math.abs(((hn / 60) % 2) - 1));
+    const m = ln - c / 2;
+    let r = 0;
+    let g = 0;
+    let b = 0;
+    if (hn < 60) [r, g, b] = [c, x, 0];
+    else if (hn < 120) [r, g, b] = [x, c, 0];
+    else if (hn < 180) [r, g, b] = [0, c, x];
+    else if (hn < 240) [r, g, b] = [0, x, c];
+    else if (hn < 300) [r, g, b] = [x, 0, c];
+    else [r, g, b] = [c, 0, x];
+    return rgbArrToHex((r + m) * 255, (g + m) * 255, (b + m) * 255);
+}
+
+function mixHexColors(hex1, hex2, ratio1 = 0.5) {
+    const [r1, g1, b1] = parseHexToRgb(hex1);
+    const [r2, g2, b2] = parseHexToRgb(hex2);
+    const w1 = Math.max(0, Math.min(1, ratio1));
+    const w2 = 1 - w1;
+    return rgbArrToHex(r1 * w1 + r2 * w2, g1 * w1 + g2 * w2, b1 * w1 + b2 * w2);
+}
+
+/**
+ * 프로젝트 브랜드/표 테마 대표색(primary, secondary)을 기반으로
+ * 차트 시리즈 구분력이 높은 20색 Hex 팔레트를 동적 생성
+ */
+export function buildBrandChartPalette(primaryHex = "#2563EB", secondaryHex = "") {
+    const p = String(primaryHex || "#2563EB").toUpperCase();
+    const [pr, pg, pb] = parseHexToRgb(p);
+    const { h, s, l } = rgbToHslObj(pr, pg, pb);
+    const baseSat = Math.max(24, Math.min(78, s < 12 ? 16 : s));
+    const baseLight = Math.max(28, Math.min(56, l));
+
+    const hasDistinctSecondary =
+        secondaryHex &&
+        /^#([A-Fa-f0-9]{3}|[A-Fa-f0-9]{6})$/.test(secondaryHex) &&
+        secondaryHex.toUpperCase() !== p;
+    const sec = hasDistinctSecondary
+        ? secondaryHex.toUpperCase()
+        : hslToHex(h + 24, Math.min(82, baseSat + 6), Math.min(64, baseLight + 12));
+
+    return [
+        p,
+        sec,
+        mixHexColors(p, "#FFFFFF", 0.62),
+        hslToHex(h + 155, Math.max(38, baseSat * 0.85), 46),
+        hslToHex(h + 38, Math.max(48, baseSat * 0.9), 52),
+        mixHexColors(p, "#0F172A", 0.72),
+        hslToHex(h - 36, Math.max(42, baseSat * 0.85), 50),
+        "#64748B",
+        mixHexColors(sec, "#FFFFFF", 0.55),
+        hslToHex(h + 195, Math.max(40, baseSat * 0.8), 48),
+        hslToHex(h + 75, Math.max(42, baseSat * 0.78), 45),
+        "#94A3B8",
+        mixHexColors(p, "#FFFFFF", 0.42),
+        hslToHex(h + 155, Math.max(35, baseSat * 0.75), 62),
+        hslToHex(h + 38, Math.max(45, baseSat * 0.8), 65),
+        "#475569",
+        hslToHex(h - 36, Math.max(38, baseSat * 0.75), 64),
+        hslToHex(h + 195, Math.max(36, baseSat * 0.72), 62),
+        mixHexColors(p, "#0F172A", 0.55),
+        "#CBD5E1",
+    ];
+}
+
+export function getActiveProjectBrandColors() {
+    if (typeof window === "undefined") return null;
+    try {
+        const root = document.documentElement;
+        if (root && root.getAttribute("data-srt-brand") === "true") {
+            const p = root.style.getPropertyValue("--srt-brand")?.trim();
+            const s = root.style.getPropertyValue("--srt-brand-secondary")?.trim();
+            if (p && /^#([A-Fa-f0-9]{3}|[A-Fa-f0-9]{6})$/.test(p)) {
+                return { primary: p.toUpperCase(), secondary: (s || p).toUpperCase() };
+            }
+        }
+        const pn = sessionStorage.getItem("projectnum") || sessionStorage.getItem("merge_pn") || "";
+        if (pn) {
+            const raw = localStorage.getItem(`srtBrandTheme_${pn}`);
+            if (raw) {
+                const parsed = JSON.parse(raw);
+                if (parsed && !parsed.isDefault && parsed.primary) {
+                    return {
+                        primary: String(parsed.primary).toUpperCase(),
+                        secondary: String(parsed.secondary || parsed.primary).toUpperCase(),
+                    };
+                }
+            }
+        }
+    } catch (e) {
+        // ignore
+    }
+    return null;
+}
+
+export function resolveChartPalette(paletteId = "default") {
+    if (paletteId === "classic") {
+        return CHART_PALETTES.default;
+    }
+    const activeBrand = getActiveProjectBrandColors();
+    if (paletteId === "brand" || (paletteId === "default" && activeBrand)) {
+        if (activeBrand) {
+            return buildBrandChartPalette(activeBrand.primary, activeBrand.secondary);
+        }
+    }
+    return CHART_PALETTES[paletteId] || CHART_PALETTES.default;
+}
+
 export const CHART_THEME_OPTIONS = [
-    { id: 'default', name: '기본 테마 (Classic)', preview: ["#60a5fa", "#a78bfa", "#f472b6"] },
+    { id: 'default', name: '통합 테마 (자동)', preview: ["var(--srt-primary-600, #60a5fa)", "var(--srt-secondary-500, #a78bfa)", "var(--srt-primary-300, #f472b6)"] },
+    { id: 'classic', name: '클래식 (기본)', preview: ["#60a5fa", "#a78bfa", "#f472b6"] },
     { id: 'professional', name: '프로페셔널', preview: ["#6366f1", "#f59e0b", "#10b981"] },
     { id: 'tableau', name: '태블로 20', preview: ["#4E79A7", "#F28E2B", "#59A14F"] },
     { id: 'pastel', name: '파스텔 드림', preview: ["#bae6fd", "#fef08a", "#bbf7d0"] },

@@ -18,7 +18,8 @@ import {
     consumePendingBrandTableTheme,
     getSavedBrandTableTheme,
     normalizeTableThemeJson,
-    generateTableThemeFromBrand
+    generateTableThemeFromBrand,
+    syncUnifiedThemeFromTableRender
 } from "@/services/dataStatus/app/menuBar/BrandThemeModal.jsx";
 
 // Helper to determine order score for band labels
@@ -1282,7 +1283,7 @@ const DpRequestSettingStep = forwardRef(({ onUnsavedChange }, ref) => {
         window.addEventListener("pageSelected", handlePageUpdate);
         const handleBrandThemeUpdated = (e) => {
             const d = e?.detail;
-            if (!d) return;
+            if (!d || d.fromTableSettings) return;
             const currentPn = sessionStorage.getItem('projectnum') || '';
             consumePendingBrandTableTheme(currentPn);
             const tableColors =
@@ -1785,6 +1786,7 @@ const DpRequestSettingStep = forwardRef(({ onUnsavedChange }, ref) => {
             const result = await saveTableSettings.mutateAsync(payload);
             if (result?.message || result?.status === 'success') {
                 if (onUnsavedChange) onUnsavedChange(false); // 저장 성공 시 더티 해제
+                syncUnifiedThemeFromTableRender(payload.ui_settings, { userId: auth.user.userId });
 
                 // --- 수정된 프리셋이 있다면 스터브 조회 및 재적용 ---
                 if (changedPresetIds.length > 0) {
@@ -1888,9 +1890,86 @@ const DpRequestSettingStep = forwardRef(({ onUnsavedChange }, ref) => {
         />
     );
 
+    const handleThemeImported = (importedUi = {}, importedPolicy = {}) => {
+        const ui = importedUi || {};
+        const policy = importedPolicy || {};
+
+        setSettings((prev) => {
+            const nextDisplay = { ...prev.display };
+            Object.keys(policy).forEach((key) => {
+                if (policy[key] !== null && policy[key] !== undefined) {
+                    nextDisplay[key] = policy[key];
+                }
+            });
+
+            if (ui.format_show_n !== undefined && ui.format_show_n !== null) nextDisplay.show_n = ui.format_show_n;
+            if (ui.format_show_percent !== undefined && ui.format_show_percent !== null) nextDisplay.show_percent = ui.format_show_percent;
+            if (ui.format_n_round !== undefined && ui.format_n_round !== null) nextDisplay.n_digits = ui.format_n_round;
+            if (ui.format_percent_round !== undefined && ui.format_percent_round !== null) nextDisplay.percent_digits = ui.format_percent_round;
+            if (ui.format_mean_round !== undefined && ui.format_mean_round !== null) nextDisplay.mean_digits = ui.format_mean_round;
+            if (ui.format_std_round !== undefined && ui.format_std_round !== null) nextDisplay.std_digits = ui.format_std_round;
+            if (ui.format_var_round !== undefined && ui.format_var_round !== null) nextDisplay.var_digits = ui.format_var_round;
+            if (ui.format_median_round !== undefined && ui.format_median_round !== null) nextDisplay.median_digits = ui.format_median_round;
+            if (ui.format_min_round !== undefined && ui.format_min_round !== null) nextDisplay.min_digits = ui.format_min_round;
+            if (ui.format_max_round !== undefined && ui.format_max_round !== null) nextDisplay.max_digits = ui.format_max_round;
+            if (ui.hide_zero_base_columns !== undefined && ui.hide_zero_base_columns !== null) nextDisplay.hide_zero_base_columns = ui.hide_zero_base_columns;
+            if (ui.hide_zero_banners !== undefined && ui.hide_zero_banners !== null) nextDisplay.hide_zero_banners = ui.hide_zero_banners;
+            if (ui.hide_zero_stubs !== undefined && ui.hide_zero_stubs !== null) nextDisplay.hide_zero_stubs = ui.hide_zero_stubs;
+            if (ui.percent_symbol !== undefined && ui.percent_symbol !== null) nextDisplay.percent_symbol = ui.percent_symbol;
+            if (ui.is_transpose !== undefined && ui.is_transpose !== null) nextDisplay.is_transpose = ui.is_transpose;
+            else if (ui.format_is_transpose !== undefined && ui.format_is_transpose !== null) nextDisplay.is_transpose = ui.format_is_transpose;
+            else if (policy.is_transpose !== undefined && policy.is_transpose !== null) nextDisplay.is_transpose = policy.is_transpose;
+
+            if (ui.format_bracket_all_n !== undefined && ui.format_bracket_all_n !== null) nextDisplay.format_bracket_all_n = ui.format_bracket_all_n;
+            else if (ui.bracket_all_n !== undefined && ui.bracket_all_n !== null) nextDisplay.format_bracket_all_n = ui.bracket_all_n;
+
+            if (ui.stat_label_mean !== undefined || ui.stat_labels?.mean !== undefined) nextDisplay.stat_label_mean = ui.stat_label_mean ?? ui.stat_labels?.mean ?? 'Mean';
+            if (ui.stat_label_median !== undefined || ui.stat_labels?.median !== undefined) nextDisplay.stat_label_median = ui.stat_label_median ?? ui.stat_labels?.median ?? 'Median';
+            if (ui.stat_label_mode !== undefined || ui.stat_labels?.mode !== undefined) nextDisplay.stat_label_mode = ui.stat_label_mode ?? ui.stat_labels?.mode ?? 'Mode';
+            if (ui.stat_label_std !== undefined || ui.stat_labels?.std !== undefined) nextDisplay.stat_label_std = ui.stat_label_std ?? ui.stat_labels?.std ?? 'Std';
+
+            if (policy.base_prefix !== undefined && policy.base_prefix !== null) {
+                nextDisplay.show_base_parenthesis = policy.base_prefix === '(' && policy.base_postfix === ')';
+            } else if (ui.base_prefix !== undefined && ui.base_prefix !== null) {
+                nextDisplay.show_base_parenthesis = ui.base_prefix === '(' && ui.base_postfix === ')';
+            } else if (ui.show_base_parenthesis !== undefined && ui.show_base_parenthesis !== null) {
+                nextDisplay.show_base_parenthesis = ui.show_base_parenthesis;
+            }
+
+            const cleanedUi = Object.fromEntries(
+                Object.entries(ui).filter(([, val]) => val !== undefined && val !== null)
+            );
+            const nextRender = {
+                ...prev.render,
+                ...cleanedUi,
+                ...(policy.stub_group_layout !== undefined ? { stub_group_layout: policy.stub_group_layout } : {}),
+                ...(policy.percent_as_column !== undefined ? { format_percent_as_column: policy.percent_as_column } : {}),
+            };
+
+            const mergedSettings = {
+                ...prev,
+                render: nextRender,
+                display: nextDisplay,
+            };
+
+            isHistoryAction.current = true;
+            history.reset({
+                settings: mergedSettings,
+                scaleData,
+                rankData,
+                groupData,
+            });
+            syncUnifiedThemeFromTableRender(nextRender, { userId: auth?.user?.userId });
+            return mergedSettings;
+        });
+
+        if (onUnsavedChange) onUnsavedChange(false);
+    };
+
     // 2. 표 디자인 설정 탭
     const renderTableSettingsTab = () => (
         <TableSettingTab
+            onThemeImported={handleThemeImported}
             settings={settings}
             setSettings={setSettings}
             onUnsavedChange={onUnsavedChange}

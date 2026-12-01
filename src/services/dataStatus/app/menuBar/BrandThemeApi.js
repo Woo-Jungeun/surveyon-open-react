@@ -64,6 +64,17 @@ export async function fetchProjectBrandThemeFromApi(projectnum, userId = "") {
     }
 }
 
+/** 표 설정 저장/불러오기 시 HTheme DB에도 브랜드 테마를 비동기 동기화하는 함수 */
+export async function saveProjectBrandThemeToApi(payload) {
+    if (!payload || !payload.projectnum) return false;
+    try {
+        const res = await api.post(payload, "/theme/save", "API_BASE_URL_THEME");
+        return String(res?.success) === "777" || Boolean(res);
+    } catch (e) {
+        return false;
+    }
+}
+
 /**
  * 브랜드 테마 저장 성공 시 DP의뢰서 > 표 디자인 설정(/dp-request/table/save)에도
  * 20개 영역별 테마 색상(tableThemeJson)을 즉시 병합·저장하는 함수

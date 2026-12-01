@@ -1,10 +1,11 @@
 import React, { useState, useRef, useEffect, useContext } from 'react';
 import { useSelector } from 'react-redux';
-import { Layout, Type, Palette, Eye, ChevronDown, ChevronUp, RotateCcw } from 'lucide-react';
+import { Layout, Type, Palette, Eye, ChevronDown, ChevronUp, RotateCcw, Download, Upload, Sparkles, Check } from 'lucide-react';
 import { DpRequestPageApi } from '../DpRequestPageApi';
 import { TABLE_THEME_PRESETS } from './TableThemePresets';
 import { modalContext } from "@/components/common/Modal.jsx";
-import {
+import { loadingSpinnerContext } from "@/components/common/LoadingSpinner.jsx";
+import BrandThemeModal, {
     getSavedBrandTableTheme,
     generateTableThemeFromBrand,
     normalizeTableThemeJson
@@ -136,11 +137,14 @@ const borderNames = {
     theme_data_col_divider: '열 구분선(배너 그룹 내)'
 };
 
-const TableSettingTab = ({ settings, setSettings, onUnsavedChange }) => {
+const TableSettingTab = ({ settings, setSettings, onUnsavedChange, onThemeImported }) => {
     const modal = useContext(modalContext);
+    const loadingSpinner = useContext(loadingSpinnerContext);
     const [selectedBorder, setSelectedBorder] = useState(null);
     const [hoveredBorder, setHoveredBorder] = useState(null);
     const [activeTab, setActiveTab] = useState('policy'); // 'policy', 'fontColor', 'border'
+    const [isBrandModalOpen, setIsBrandModalOpen] = useState(false);
+    const themeImportInputRef = useRef(null);
 
     useEffect(() => {
         if (activeTab === 'border') {
@@ -152,7 +156,7 @@ const TableSettingTab = ({ settings, setSettings, onUnsavedChange }) => {
 
     const auth = useSelector((store) => store.auth);
 
-    const { getOverviewStyled, getStyleExamples } = DpRequestPageApi();
+    const { getOverviewStyled, getStyleExamples, exportTableTheme, importTableTheme } = DpRequestPageApi();
     const pageId = sessionStorage.getItem('pageId');
     const [brandPreset, setBrandPreset] = useState(() =>
         getSavedBrandTableTheme(sessionStorage.getItem('projectnum'))
@@ -327,6 +331,16 @@ const TableSettingTab = ({ settings, setSettings, onUnsavedChange }) => {
                 percent_symbol: settings.display.percent_symbol,
                 format_bracket_all_n: !!settings.display.format_bracket_all_n,
                 bracket_all_n: !!settings.display.format_bracket_all_n,
+                stat_label_mean: settings.display.stat_label_mean || 'Mean',
+                stat_label_median: settings.display.stat_label_median || 'Median',
+                stat_label_mode: settings.display.stat_label_mode || 'Mode',
+                stat_label_std: settings.display.stat_label_std || 'Std',
+                stat_labels: {
+                    mean: settings.display.stat_label_mean || 'Mean',
+                    median: settings.display.stat_label_median || 'Median',
+                    mode: settings.display.stat_label_mode || 'Mode',
+                    std: settings.display.stat_label_std || 'Std',
+                },
             },
             display_policy: {
                 show_n: settings.display.show_n,
@@ -894,6 +908,128 @@ const TableSettingTab = ({ settings, setSettings, onUnsavedChange }) => {
         return Number(val).toLocaleString(undefined, { minimumFractionDigits: digits, maximumFractionDigits: digits });
     };
 
+    const handleExportTheme = async () => {
+        const currentPageId = sessionStorage.getItem('pageId') || pageId;
+        const userId = auth?.user?.userId || sessionStorage.getItem('userId') || '';
+        if (!currentPageId || !userId) {
+            modal.showAlert('알림', '대시보드(페이지) 정보를 확인할 수 없습니다. 새로고침 후 다시 시도해 주세요.');
+            return;
+        }
+
+        const draft = getDraftPayload();
+        loadingSpinner?.show();
+        try {
+            const res = await exportTableTheme.mutateAsync({
+                page_id: currentPageId,
+                pageid: currentPageId,
+                user: userId,
+                ui_settings: draft.ui_settings,
+                display_policy: draft.display_policy,
+            });
+
+            const resData = res?.resultjson || res?.data?.resultjson || res || {};
+            const markdownContent = resData.markdown_content;
+
+            if (!markdownContent || (res?.success && String(res.success) !== '777' && resData?.success === false)) {
+                modal.showAlert('오류', resData?.message || res?.message || '테마 파일 생성에 실패했습니다.');
+                return;
+            }
+
+            const pn = sessionStorage.getItem('projectnum') || sessionStorage.getItem('merge_pn') || 'PRJ';
+            const rawTitle = sessionStorage.getItem('pagetitle') || sessionStorage.getItem('projectname') || '기본';
+            const safeTitle = String(rawTitle).replace(/[\\/:*?"<>|]/g, '_').trim();
+            const filename = resData.filename || `설문온_HSRT_${pn}_${safeTitle}_테마.md`;
+
+            loadingSpinner?.hide();
+
+            if (typeof window !== 'undefined' && typeof window.showSaveFilePicker === 'function') {
+                try {
+                    const fileHandle = await window.showSaveFilePicker({
+                        suggestedName: filename,
+                        types: [
+                            {
+                                description: '설문온 H-SRT 테마 파일 (.md)',
+                                accept: { 'text/markdown': ['.md'] },
+                            },
+                        ],
+                    });
+                    const writable = await fileHandle.createWritable();
+                    await writable.write(markdownContent);
+                    await writable.close();
+                    return;
+                } catch (pickerErr) {
+                    if (pickerErr?.name === 'AbortError') {
+                        return;
+                    }
+                }
+            }
+
+            const blob = new Blob([markdownContent], { type: 'text/markdown;charset=utf-8' });
+            const url = URL.createObjectURL(blob);
+            const link = document.createElement('a');
+            link.href = url;
+            link.setAttribute('download', filename);
+            document.body.appendChild(link);
+            link.click();
+            document.body.removeChild(link);
+            URL.revokeObjectURL(url);
+        } catch (err) {
+            console.error('Theme export failed:', err);
+            modal.showAlert('오류', '테마 저장하기 처리 중 오류가 발생했습니다.');
+        } finally {
+            loadingSpinner?.hide();
+        }
+    };
+
+    const handleImportThemeFileChange = async (e) => {
+        const file = e.target.files?.[0];
+        e.target.value = '';
+        if (!file) return;
+
+        const currentPageId = sessionStorage.getItem('pageId') || pageId;
+        const userId = auth?.user?.userId || sessionStorage.getItem('userId') || '';
+        if (!currentPageId || !userId) {
+            modal.showAlert('알림', '대시보드(페이지) 정보를 확인할 수 없습니다. 새로고침 후 다시 시도해 주세요.');
+            return;
+        }
+
+        loadingSpinner?.show();
+        try {
+            const markdownContent = await file.text();
+            if (!markdownContent || !markdownContent.trim()) {
+                modal.showAlert('알림', '비어 있는 파일입니다. 유효한 테마(.md) 파일을 선택해 주세요.');
+                return;
+            }
+
+            const res = await importTableTheme.mutateAsync({
+                page_id: currentPageId,
+                pageid: currentPageId,
+                user: userId,
+                markdown_content: markdownContent,
+            });
+
+            const resData = res?.resultjson || res?.data?.resultjson || res || {};
+            const isSuccess =
+                (String(res?.success) === '777' && resData?.success !== false) ||
+                resData?.success === true;
+
+            if (!isSuccess) {
+                modal.showAlert('오류', resData?.message || res?.message || '테마 불러오기에 실패했습니다. 테마(.md) 파일 형식을 확인해 주세요.');
+                return;
+            }
+
+            if (onThemeImported) {
+                onThemeImported(resData.ui_settings, resData.display_policy);
+            }
+            modal.showAlert('알림', resData.message || '테마를 성공적으로 불러와 저장했습니다.');
+        } catch (err) {
+            console.error('Theme import failed:', err);
+            modal.showAlert('오류', '테마 불러오기 처리 중 오류가 발생했습니다.');
+        } finally {
+            loadingSpinner?.hide();
+        }
+    };
+
     return (
         <div className="dp-setting-section" style={{
             padding: '20px 24px',
@@ -1023,60 +1159,308 @@ const TableSettingTab = ({ settings, setSettings, onUnsavedChange }) => {
             {/* 오른쪽 구획: 테마 프리셋 & 3단 설정 카드 */}
             <div style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: '10px', minWidth: '0' }}>
 
-                {/* 1.5 빠른 프리셋 */}
-                <div style={{ background: '#FFFFFF', borderRadius: '8px', border: '1px solid #E2E8F0', boxShadow: '0 1px 3px rgba(0,0,0,0.05)', padding: '8px 12px', display: 'flex', alignItems: 'center', justifyContent: 'space-between', userSelect: 'none' }}>
-                    <div style={{ fontSize: '12px', fontWeight: 700, color: '#475569', display: 'flex', alignItems: 'center', gap: '6px', whiteSpace: 'nowrap' }}>
-                        <Palette size={15} color="#64748B" /> 빠른 테마 프리셋
-                    </div>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '6px', overflowX: 'auto', flex: 1, justifyContent: 'flex-end', marginLeft: '16px' }}>
-                        <>
-                        <button
-                            type="button"
-                            style={{
-                                fontSize: '11px',
-                                fontWeight: 600,
-                                padding: '5px 10px',
-                                borderRadius: '4px',
-                                boxShadow: '0 1px 2px 0 rgba(0,0,0,0.05)',
-                                cursor: 'pointer',
-                                background: brandPreset?.tableThemeJson?.theme_primary || brandPreset?.primary || '#2563EB',
-                                color: brandPreset?.tableThemeJson?.theme_primary_fg || '#FFFFFF',
-                                border: 'none',
-                                whiteSpace: 'nowrap',
-                                transition: 'all 0.15s'
-                            }}
-                            onMouseEnter={(e) => e.currentTarget.style.opacity = '0.8'}
-                            onMouseLeave={(e) => e.currentTarget.style.opacity = '1'}
-                            onClick={() => {
-                                const brandColors =
-                                    brandPreset?.tableThemeJson ||
-                                    generateTableThemeFromBrand(brandPreset?.primary, brandPreset?.secondary, brandPreset?.surface);
-                                const normalizedBrandColors = normalizeTableThemeJson(brandColors, brandPreset?.primary, brandPreset?.secondary, brandPreset?.surface);
-                                setSettings({ ...settings, render: { ...settings.render, ...normalizedBrandColors } });
-                                if (onUnsavedChange) onUnsavedChange(true);
-                            }}
-                            title="현재 프로젝트에 설정된 브랜드 테마의 20개 표 영역 색상을 적용합니다"
-                        >
-                            브랜드 프리셋
-                        </button>
-                        <span style={{ width: '1px', height: '16px', background: '#CBD5E1', margin: '0 2px', flexShrink: 0 }} />
-                        </>
-                        {TABLE_THEME_PRESETS.map(preset => (
+                {/* 1.5 통합 테마 프리셋 & 테마 저장/불러오기 */}
+                <div style={{ background: '#FFFFFF', borderRadius: '10px', border: '1px solid #E2E8F0', boxShadow: '0 1px 2px rgba(15, 23, 42, 0.04)', padding: '12px 14px', display: 'flex', flexDirection: 'column', gap: '10px', userSelect: 'none' }}>
+                    <input
+                        ref={themeImportInputRef}
+                        type="file"
+                        accept=".md,text/markdown,.txt"
+                        style={{ display: 'none' }}
+                        onChange={handleImportThemeFileChange}
+                    />
+
+                    {/* 상단 행: 타이틀 + 브랜드 추출(포인트) / 파일 입출력(중립 슬레이트) */}
+                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '10px', flexWrap: 'wrap' }}>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '8px', whiteSpace: 'nowrap' }}>
+                            <span style={{ width: '24px', height: '24px', borderRadius: '6px', background: 'var(--srt-primary-50, #EFF6FF)', border: '1px solid var(--srt-primary-100, #DBEAFE)', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
+                                <Palette size={14} color="var(--srt-primary-600, #2563EB)" />
+                            </span>
+                            <span style={{ fontSize: '13px', fontWeight: 700, color: '#0F172A', letterSpacing: '-0.2px' }}>통합 테마 설정</span>
+                            <span style={{ width: '3px', height: '3px', borderRadius: '50%', background: '#CBD5E1', flexShrink: 0 }} />
+                            <span style={{ fontSize: '11.5px', fontWeight: 500, color: '#64748B' }}>교차표 · 차트 · 레이아웃 · 보고서 공통 반영</span>
+                        </div>
+
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
                             <button
-                                key={preset.label}
-                                style={{ fontSize: '11px', fontWeight: 600, padding: '5px 10px', borderRadius: '4px', boxShadow: '0 1px 2px 0 rgba(0,0,0,0.05)', cursor: 'pointer', background: preset.bg, color: preset.fg, border: preset.border ? `1px solid ${preset.border}` : 'none', whiteSpace: 'nowrap', transition: 'all 0.15s' }}
-                                onMouseEnter={(e) => e.target.style.opacity = '0.8'}
-                                onMouseLeave={(e) => e.target.style.opacity = '1'}
-                                onClick={() => {
-                                    setSettings({ ...settings, render: { ...settings.render, ...preset.colors } });
-                                    if (onUnsavedChange) onUnsavedChange(true);
+                                type="button"
+                                onClick={() => setIsBrandModalOpen(true)}
+                                style={{
+                                    display: 'inline-flex',
+                                    alignItems: 'center',
+                                    gap: '5px',
+                                    height: '30px',
+                                    padding: '0 11px',
+                                    fontSize: '11.5px',
+                                    fontWeight: 600,
+                                    borderRadius: '6px',
+                                    background: 'var(--srt-primary-50, #EFF6FF)',
+                                    color: 'var(--srt-primary-700, #1D4ED8)',
+                                    border: '1px solid var(--srt-primary-200, #BFDBFE)',
+                                    cursor: 'pointer',
+                                    whiteSpace: 'nowrap',
+                                    transition: 'all 0.15s',
                                 }}
+                                onMouseEnter={(e) => { e.currentTarget.style.filter = 'brightness(0.97)'; }}
+                                onMouseLeave={(e) => { e.currentTarget.style.filter = 'none'; }}
+                                title="이미지로 고객사 브랜드 컬러를 추출하거나 대표 브랜드 프리셋을 설정합니다"
                             >
-                                {preset.label}
+                                <Sparkles size={13} />
+                                <span style={{ fontSize: '11.5px', fontWeight: 600 }}>브랜드 컬러 추출</span>
                             </button>
-                        ))}
+
+                            <span style={{ width: '1px', height: '16px', background: '#E2E8F0', margin: '0 2px', flexShrink: 0 }} />
+
+                            <button
+                                type="button"
+                                onClick={handleExportTheme}
+                                style={{
+                                    display: 'inline-flex',
+                                    alignItems: 'center',
+                                    gap: '5px',
+                                    height: '30px',
+                                    padding: '0 11px',
+                                    fontSize: '11.5px',
+                                    fontWeight: 600,
+                                    borderRadius: '6px',
+                                    background: '#FFFFFF',
+                                    color: '#334155',
+                                    border: '1px solid #CBD5E1',
+                                    cursor: 'pointer',
+                                    whiteSpace: 'nowrap',
+                                    transition: 'all 0.15s',
+                                }}
+                                onMouseEnter={(e) => { e.currentTarget.style.background = '#F8FAFC'; e.currentTarget.style.borderColor = '#94A3B8'; }}
+                                onMouseLeave={(e) => { e.currentTarget.style.background = '#FFFFFF'; e.currentTarget.style.borderColor = '#CBD5E1'; }}
+                                title="현재 설정된 글꼴·색상·선·표시 정책을 테마(.md) 파일로 내보냅니다"
+                            >
+                                <Download size={13} color="#64748B" />
+                                <span style={{ fontSize: '11.5px', fontWeight: 600, color: '#334155' }}>테마 저장하기</span>
+                            </button>
+
+                            <button
+                                type="button"
+                                onClick={() => themeImportInputRef.current?.click()}
+                                style={{
+                                    display: 'inline-flex',
+                                    alignItems: 'center',
+                                    gap: '5px',
+                                    height: '30px',
+                                    padding: '0 11px',
+                                    fontSize: '11.5px',
+                                    fontWeight: 600,
+                                    borderRadius: '6px',
+                                    background: '#FFFFFF',
+                                    color: '#334155',
+                                    border: '1px solid #CBD5E1',
+                                    cursor: 'pointer',
+                                    whiteSpace: 'nowrap',
+                                    transition: 'all 0.15s',
+                                }}
+                                onMouseEnter={(e) => { e.currentTarget.style.background = '#F8FAFC'; e.currentTarget.style.borderColor = '#94A3B8'; }}
+                                onMouseLeave={(e) => { e.currentTarget.style.background = '#FFFFFF'; e.currentTarget.style.borderColor = '#CBD5E1'; }}
+                                title="저장해 둔 테마(.md) 파일을 불러와 즉시 적용·저장합니다"
+                            >
+                                <Upload size={13} color="#64748B" />
+                                <span style={{ fontSize: '11.5px', fontWeight: 600, color: '#334155' }}>테마 불러오기</span>
+                            </button>
+                        </div>
                     </div>
+
+                    {/* 하단 행: 연회색 풀폭 바 + 화이트 컬러 도트 칩 + 활성 선택 상태 표시 */}
+                    {(() => {
+                        const curPrimary = String(settings.render?.theme_primary || '').toUpperCase();
+                        const curStubHeaderBg = String(settings.render?.theme_stub_header_bg || '').toUpperCase();
+                        const curGridColor = String(settings.render?.theme_grid_color || '').toUpperCase();
+
+                        const brandDotColor = String(
+                            brandPreset?.tableThemeJson?.theme_primary || brandPreset?.primary || '#2563EB'
+                        ).toUpperCase();
+                        const brandStubHeaderBg = String(
+                            brandPreset?.tableThemeJson?.theme_stub_header_bg || ''
+                        ).toUpperCase();
+
+                        const isFixedPresetMatched = TABLE_THEME_PRESETS.some((p) => {
+                            const pPrimary = String(p.colors?.theme_primary || '').toUpperCase();
+                            const pStubBg = String(p.colors?.theme_stub_header_bg || '').toUpperCase();
+                            if (pPrimary === '#FFFFFF') {
+                                return curPrimary === '#FFFFFF' && curGridColor === '#000000';
+                            }
+                            return curPrimary === pPrimary && curStubHeaderBg === pStubBg;
+                        });
+
+                        const isBrandChipActive =
+                            !isFixedPresetMatched &&
+                            curPrimary === brandDotColor &&
+                            (!brandStubHeaderBg || curStubHeaderBg === brandStubHeaderBg);
+
+                        return (
+                            <div style={{
+                                display: 'flex',
+                                alignItems: 'center',
+                                justifyContent: 'space-between',
+                                gap: '12px',
+                                flexWrap: 'wrap',
+                                background: '#F8FAFC',
+                                border: '1px solid #EEF2F6',
+                                borderRadius: '8px',
+                                padding: '8px 12px',
+                            }}>
+                                <span style={{ fontSize: '11.5px', fontWeight: 600, color: '#64748B', whiteSpace: 'nowrap' }}>
+                                    빠른 프리셋
+                                </span>
+
+                                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'flex-end', gap: '8px', flexWrap: 'wrap' }}>
+                                    <button
+                                        type="button"
+                                        style={{
+                                            display: 'inline-flex',
+                                            alignItems: 'center',
+                                            gap: '6px',
+                                            height: '28px',
+                                            padding: '0 11px',
+                                            borderRadius: '6px',
+                                            cursor: 'pointer',
+                                            background: isBrandChipActive
+                                                ? brandDotColor
+                                                : `color-mix(in srgb, ${brandDotColor} 6%, #FFFFFF)`,
+                                            color: isBrandChipActive
+                                                ? '#FFFFFF'
+                                                : '#475569',
+                                            border: isBrandChipActive
+                                                ? `1px solid ${brandDotColor}`
+                                                : `1px solid color-mix(in srgb, ${brandDotColor} 22%, #E2E8F0)`,
+                                            boxShadow: 'none',
+                                            whiteSpace: 'nowrap',
+                                            transition: 'all 0.15s',
+                                        }}
+                                        onMouseEnter={(e) => {
+                                            if (!isBrandChipActive) {
+                                                e.currentTarget.style.background = `color-mix(in srgb, ${brandDotColor} 11%, #FFFFFF)`;
+                                                e.currentTarget.style.color = '#1E293B';
+                                            }
+                                        }}
+                                        onMouseLeave={(e) => {
+                                            if (!isBrandChipActive) {
+                                                e.currentTarget.style.background = `color-mix(in srgb, ${brandDotColor} 6%, #FFFFFF)`;
+                                                e.currentTarget.style.color = '#475569';
+                                            }
+                                        }}
+                                        onClick={() => {
+                                            const brandColors =
+                                                brandPreset?.tableThemeJson ||
+                                                generateTableThemeFromBrand(brandPreset?.primary, brandPreset?.secondary, brandPreset?.surface);
+                                            const normalizedBrandColors = normalizeTableThemeJson(brandColors, brandPreset?.primary, brandPreset?.secondary, brandPreset?.surface);
+                                            setSettings({ ...settings, render: { ...settings.render, ...normalizedBrandColors } });
+                                            if (onUnsavedChange) onUnsavedChange(true);
+                                        }}
+                                        title="추출·설정한 프로젝트 브랜드 컬러 20개 영역 배색을 표에 바로 적용합니다"
+                                    >
+                                        {isBrandChipActive ? (
+                                            <Check size={12} color="#FFFFFF" strokeWidth={2.8} />
+                                        ) : (
+                                            <span style={{
+                                                width: '11px',
+                                                height: '11px',
+                                                borderRadius: '50%',
+                                                background: brandDotColor,
+                                                flexShrink: 0,
+                                                boxShadow: 'inset 0 0 0 1px rgba(0,0,0,0.1)',
+                                            }} />
+                                        )}
+                                        <span style={{ fontSize: '11.5px', fontWeight: isBrandChipActive ? 700 : 500 }}>
+                                            프로젝트 브랜드
+                                        </span>
+                                    </button>
+
+                                    {TABLE_THEME_PRESETS.map((preset) => {
+                                        const pPrimary = String(preset.colors?.theme_primary || '').toUpperCase();
+                                        const pStubBg = String(preset.colors?.theme_stub_header_bg || '').toUpperCase();
+                                        const isBwPreset = pPrimary === '#FFFFFF';
+                                        const isPresetActive = isBwPreset
+                                            ? curPrimary === '#FFFFFF' && curGridColor === '#000000'
+                                            : curPrimary === pPrimary && curStubHeaderBg === pStubBg;
+                                        const toneHex = isBwPreset ? '#0F172A' : preset.bg;
+                                        const shortLabel = preset.label.replace(/\s*\(엑셀형\)/, '');
+
+                                        return (
+                                            <button
+                                                key={preset.label}
+                                                type="button"
+                                                title={`${preset.label} 테마 적용`}
+                                                style={{
+                                                    display: 'inline-flex',
+                                                    alignItems: 'center',
+                                                    gap: '6px',
+                                                    height: '28px',
+                                                    padding: '0 11px',
+                                                    borderRadius: '6px',
+                                                    cursor: 'pointer',
+                                                    background: isPresetActive
+                                                        ? toneHex
+                                                        : (isBwPreset ? '#FFFFFF' : `color-mix(in srgb, ${toneHex} 6%, #FFFFFF)`),
+                                                    color: isPresetActive
+                                                        ? '#FFFFFF'
+                                                        : '#475569',
+                                                    border: isPresetActive
+                                                        ? `1px solid ${toneHex}`
+                                                        : (isBwPreset ? '1px solid #CBD5E1' : `1px solid color-mix(in srgb, ${toneHex} 22%, #E2E8F0)`),
+                                                    boxShadow: 'none',
+                                                    whiteSpace: 'nowrap',
+                                                    transition: 'all 0.15s',
+                                                }}
+                                                onMouseEnter={(e) => {
+                                                    if (!isPresetActive) {
+                                                        e.currentTarget.style.background = isBwPreset ? '#F8FAFC' : `color-mix(in srgb, ${toneHex} 11%, #FFFFFF)`;
+                                                        e.currentTarget.style.color = '#1E293B';
+                                                    }
+                                                }}
+                                                onMouseLeave={(e) => {
+                                                    if (!isPresetActive) {
+                                                        e.currentTarget.style.background = isBwPreset ? '#FFFFFF' : `color-mix(in srgb, ${toneHex} 6%, #FFFFFF)`;
+                                                        e.currentTarget.style.color = '#475569';
+                                                    }
+                                                }}
+                                                onClick={() => {
+                                                    setSettings({ ...settings, render: { ...settings.render, ...preset.colors } });
+                                                    if (onUnsavedChange) onUnsavedChange(true);
+                                                }}
+                                            >
+                                                {isPresetActive ? (
+                                                    <Check size={12} color="#FFFFFF" strokeWidth={2.8} />
+                                                ) : (
+                                                    <span style={{
+                                                        width: '11px',
+                                                        height: '11px',
+                                                        borderRadius: '50%',
+                                                        background: isBwPreset
+                                                            ? 'linear-gradient(135deg, #0F172A 50%, #FFFFFF 50%)'
+                                                            : preset.bg,
+                                                        border: isBwPreset ? '1.5px solid #0F172A' : 'none',
+                                                        boxSizing: 'border-box',
+                                                        flexShrink: 0,
+                                                        boxShadow: isBwPreset ? 'none' : 'inset 0 0 0 1px rgba(0,0,0,0.1)',
+                                                    }} />
+                                                )}
+                                                <span style={{ fontSize: '11.5px', fontWeight: isPresetActive ? 700 : 500 }}>
+                                                    {shortLabel}
+                                                </span>
+                                            </button>
+                                        );
+                                    })}
+                                </div>
+                            </div>
+                        );
+                    })()}
                 </div>
+
+                {isBrandModalOpen && (
+                    <BrandThemeModal
+                        isOpen={isBrandModalOpen}
+                        onClose={() => setIsBrandModalOpen(false)}
+                        projectnum={sessionStorage.getItem('projectnum') || sessionStorage.getItem('merge_pn') || ''}
+                        projectname={sessionStorage.getItem('projectname') || ''}
+                    />
+                )}
 
                 {/* 서브 설정 탭 분리 - Pill 스타일 세그먼트 컨트롤 */}
                 <div style={{

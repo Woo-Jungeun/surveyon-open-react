@@ -79,6 +79,16 @@ export function DpRequestPageApi() {
         async (data) => await api.post(data, "/dp-request/table/save", "API_BASE_URL_DATASTATUS")
     );
 
+    /** DP 의뢰서 - 테마 내보내기 (.md 다운로드용) */
+    const exportTableTheme = useMutation(
+        async (data) => await api.post(data, "/dp-request/theme/export", "API_BASE_URL_DATASTATUS")
+    );
+
+    /** DP 의뢰서 - 테마 불러오기 (.md 파싱 및 자동 저장) */
+    const importTableTheme = useMutation(
+        async (data) => await api.post(data, "/dp-request/theme/import", "API_BASE_URL_DATASTATUS")
+    );
+
     /** DP 의뢰서 - 전체 컨텍스트(단계별 상태/카운트) 조회 */
     const getDpContext = useMutation(
         async (data) => await api.post(data, "/dp-request/context", "API_BASE_URL_DATASTATUS")
@@ -384,6 +394,8 @@ export function DpRequestPageApi() {
         getTableRenderContext,
         getTableDetail,
         saveTableSettings,
+        exportTableTheme,
+        importTableTheme,
         getDpContext,
         generateBanner,
         saveBannerDetail,

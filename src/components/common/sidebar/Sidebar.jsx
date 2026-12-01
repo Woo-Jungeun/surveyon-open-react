@@ -650,18 +650,6 @@ const Sidebar = ({
                                         <span>권한 관리</span>
                                     </button>
                                 )}
-                                {!isHsrtCustomer && onOpenBrandTheme && (
-                                    <button
-                                        className="permission-btn"
-                                        onClick={() => {
-                                            setUserOpen(false);
-                                            onOpenBrandTheme();
-                                        }}
-                                    >
-                                        <Palette size={16} />
-                                        <span>브랜드 테마 설정</span>
-                                    </button>
-                                )}
                                 <button className="logout-btn" onClick={handleLogout}>
                                     <LogOut size={16} />
                                     <span>로그아웃</span>

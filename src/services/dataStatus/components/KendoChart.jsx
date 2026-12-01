@@ -31,7 +31,7 @@ const tooltipGlobalStyle = `
     }
 `;
 
-import { CHART_PALETTES } from '../constants/chartThemes';
+import { CHART_PALETTES, resolveChartPalette } from '../constants/chartThemes';
 
 // 텍스트 너비 측정을 위한 공용 캔버스 컨텍스트 (성능 최적화)
 const measureCanvas = document.createElement("canvas");
@@ -92,7 +92,17 @@ const isNonZeroChartValue = (val) => {
 };
 
 const KendoChart = ({ data, seriesNames, allowedTypes, initialType, suffix = "%", labelLimit = 0, paletteId = 'default', hideHeader = false, externalShowLegend = undefined, showLabels = false, decimals = undefined, isPercent = false, allowAggregate = false, excludeZeroValues = false }) => {
-    const activePalette = CHART_PALETTES[paletteId] || CHART_PALETTES.default;
+    const [brandThemeTick, setBrandThemeTick] = useState(0);
+    useEffect(() => {
+        const handleBrandChange = () => setBrandThemeTick((t) => t + 1);
+        window.addEventListener('srtBrandThemeUpdated', handleBrandChange);
+        window.addEventListener('pageSelected', handleBrandChange);
+        return () => {
+            window.removeEventListener('srtBrandThemeUpdated', handleBrandChange);
+            window.removeEventListener('pageSelected', handleBrandChange);
+        };
+    }, []);
+    const activePalette = useMemo(() => resolveChartPalette(paletteId), [paletteId, brandThemeTick]);
     const [chartType, setChartType] = useState(initialType || 'column');
     const [internalShowLegend, setInternalShowLegend] = useState(false);
     const showLegend = externalShowLegend !== undefined ? externalShowLegend : internalShowLegend;

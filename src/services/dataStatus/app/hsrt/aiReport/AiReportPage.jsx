@@ -469,10 +469,33 @@ const AiReportPage = () => {
         if (format === 'xlsx' || format === 'excel') apiFormat = 'xlsx';
         else if (format === 'pdf') apiFormat = 'pdf';
 
+        const activeBrandPrimary =
+            (typeof document !== "undefined" &&
+                document.documentElement.getAttribute("data-srt-brand") === "true" &&
+                document.documentElement.style.getPropertyValue("--srt-brand")?.trim()) ||
+            "";
+        const activeBrandSecondary =
+            (typeof document !== "undefined" &&
+                document.documentElement.getAttribute("data-srt-brand") === "true" &&
+                document.documentElement.style.getPropertyValue("--srt-brand-secondary")?.trim()) ||
+            activeBrandPrimary;
+        const activeBrandSurface =
+            (typeof document !== "undefined" &&
+                document.documentElement.getAttribute("data-srt-brand") === "true" &&
+                document.documentElement.style.getPropertyValue("--srt-brand-surface")?.trim()) ||
+            "";
+
         const payload = {
             pageId: pageId,
             user: userId,
-            format: apiFormat
+            format: apiFormat,
+            ...(activeBrandPrimary
+                ? {
+                    theme_primary: activeBrandPrimary,
+                    theme_secondary: activeBrandSecondary,
+                    theme_surface: activeBrandSurface,
+                }
+                : {}),
         };
 
         try {
@@ -493,14 +516,21 @@ const AiReportPage = () => {
                 const isHtml = trimmedText.includes('<!doctype html') || trimmedText.includes('<html');
 
                 if (isHtml) {
-                    // 고해상도 A4 벡터 PDF 미리보기 팝업 창 열기 (인쇄 다이얼로그는 팝업 상단 버튼으로 사용자 선택 실행)
+                    // 고해상도 A4 벡터 PDF 미리보기 팝업 창 열기 (활성 통합 테마 컬러 자동 반영)
+                    let themedHtml = decodedText;
+                    if (activeBrandPrimary) {
+                        const reportThemeCss = `<style id="srt-unified-report-theme">:root { --srt-brand: ${activeBrandPrimary}; --srt-primary: ${activeBrandPrimary}; --srt-secondary: ${activeBrandSecondary || activeBrandPrimary}; --primary: ${activeBrandPrimary}; }</style>`;
+                        themedHtml = themedHtml.includes('</head>')
+                            ? themedHtml.replace('</head>', `${reportThemeCss}</head>`)
+                            : `${reportThemeCss}${themedHtml}`;
+                    }
                     const printWin = window.open('', '_blank', 'width=1200,height=900,scrollbars=yes');
                     if (!printWin) {
                         modal.showAlert('알림', '팝업 차단이 설정되어 있습니다. 브라우저 팝업 허용 후 다시 시도해 주세요.');
                         return;
                     }
                     printWin.document.open();
-                    printWin.document.write(decodedText);
+                    printWin.document.write(themedHtml);
                     printWin.document.close();
                     printWin.focus();
                     return;
