@@ -18,6 +18,7 @@ import ProjectSelectionModal from "@/services/dataStatus/app/menuBar/ProjectSele
 import { logMenuEnter } from "@/services/mainList/MainListApi.js";
 import PageListPopup from "@/services/dataStatus/app/variable/PageListPopup";
 import BrandThemeModal, { loadAndApplySavedBrandTheme } from "@/services/dataStatus/app/menuBar/BrandThemeModal";
+import { getFirstCustomerMenuPath } from "@/common/utils/customerDomain";
 import { MenuBarApi as DataStatusMenuBarApi } from "@/services/dataStatus/app/menuBar/MenuBarApi";
 import { VariablePageApi } from "@/services/dataStatus/app/variable/VariablePageApi";
 import { DpRequestPageApi } from "@/services/dataStatus/app/hsrt/dpRequest/DpRequestPageApi";
@@ -632,7 +633,7 @@ const AppSidebar = ({ service, onOpenProjectModal, id = "app-sidebar", ...restSi
       title: "",
       logoText: "H-SRT",
       logoClass: "menu-bar-logo",
-      onClick: () => navigate(isHsrtCustomer ? "/data_status/hsrt/cross_analysis" : "/data_status")
+      onClick: () => navigate(isHsrtCustomer ? getFirstCustomerMenuPath() : "/data_status")
     };
 
     const hasStub = Boolean(
@@ -686,7 +687,7 @@ const AppSidebar = ({ service, onOpenProjectModal, id = "app-sidebar", ...restSi
       {
         label: "데이터 설정",
         items: [
-          { label: "문항추가", path: "/data_status/hsrt/add_question", icon: PlusCircle, isVisible: !isViewer },
+          { label: "문항추가", path: "/data_status/hsrt/add_question", icon: PlusCircle, isVisible: !isViewer || isHsrtCustomer },
           {
             label: "DP의뢰서",
             path: targetDpPath,
@@ -704,14 +705,14 @@ const AppSidebar = ({ service, onOpenProjectModal, id = "app-sidebar", ...restSi
             label: "교차분석",
             path: "/data_status/hsrt/cross_analysis",
             icon: Table,
-            isDisabled: !isViewer && !hasCompletedTable,
+            isDisabled: !isViewer && !isHsrtCustomer && !hasCompletedTable,
             disabledTooltip: "DP의뢰서 [표 설정] 저장 완료 후 활성화됩니다."
           },
           {
             label: "추가분석",
             path: "/data_status/hsrt/additional_analysis",
             icon: BarChart3,
-            isDisabled: !isViewer && !hasCompletedTable,
+            isDisabled: !isViewer && !isHsrtCustomer && !hasCompletedTable,
             disabledTooltip: "DP의뢰서 [표 설정] 저장 완료 후 활성화됩니다."
           }
         ]

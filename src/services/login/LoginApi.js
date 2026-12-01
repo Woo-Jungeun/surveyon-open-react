@@ -8,7 +8,7 @@ import { modalContext } from "@/components/common/Modal.jsx";
 import { AES256 } from "@/common/utils/AES256"
 import { useNavigate, useLocation } from "react-router-dom";
 import { persistor } from "@/common/redux/store/StorePersist.jsx";
-import { getLoginRedirectPath } from "@/common/utils/customerDomain";
+import { getLoginRedirectPath, getFirstCustomerMenuPath } from "@/common/utils/customerDomain";
 
 export function LoginApi() {
     const dispatch = useDispatch();
@@ -97,7 +97,8 @@ export function LoginApi() {
                     const projectnum = res.projectnum || "";
                     const merge_pn = res.merge_pn || "";
                     const page_id = res.page_id || "";
-                    const showmenu = res.showmenu || ""; // "빈도분석,추가분석,변수생성,가중치생성"
+                    const rawShowMenu = res.show_menus ?? res.showmenu ?? "";
+                    const showmenu = Array.isArray(rawShowMenu) ? rawShowMenu.join(",") : String(rawShowMenu || "");
                     const groupcode = res.groupcode || "";
                     const page_title = res.page_title || "";
 

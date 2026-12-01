@@ -68,3 +68,34 @@ export function getLoginRedirectPath(wasCustomerSession = false) {
     return "/login";
 }
 
+/**
+ * H-SRT 고객 세션의 showmenu(또는 show_menus) 기준 첫 번째 활성화 메뉴 라우트 반환
+ */
+export function getFirstCustomerMenuPath(rawShowMenu) {
+    const fallback = "/data_status/hsrt/cross_analysis";
+    const source =
+        rawShowMenu !== undefined
+            ? rawShowMenu
+            : (typeof sessionStorage !== "undefined" ? sessionStorage.getItem("showmenu") : "");
+    if (!source) return fallback;
+
+    const list = Array.isArray(source)
+        ? source
+        : String(source).split(",");
+    const menuPathMap = {
+        "문항추가": "/data_status/hsrt/add_question",
+        "교차분석": "/data_status/hsrt/cross_analysis",
+        "추가분석": "/data_status/hsrt/additional_analysis",
+        "dp의뢰서": "/data_status/hsrt/dp_request",
+        "ai요약보고서": "/data_status/hsrt/ai_report",
+    };
+
+    for (const item of list) {
+        const key = String(item || "").replace(/\s+/g, "").toLowerCase();
+        if (menuPathMap[key]) {
+            return menuPathMap[key];
+        }
+    }
+    return fallback;
+}
+

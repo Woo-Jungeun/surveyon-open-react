@@ -2,6 +2,7 @@ import { useEffect } from "react";
 import { useNavigate } from "react-router-dom";
 import { useSelector } from "react-redux";
 import { DpRequestPageApi } from "./dpRequest/DpRequestPageApi";
+import { getFirstCustomerMenuPath } from "@/common/utils/customerDomain";
 
 export default function HsrtGateway() {
   const navigate = useNavigate();
@@ -21,7 +22,8 @@ export default function HsrtGateway() {
 
       // 1. H-SRT 고객이거나 viewer 역할이면 무조건 교차분석
       if (isHsrtCustomer || myRole === "viewer") {
-        if (isMounted) navigate("/data_status/hsrt/cross_analysis", { replace: true });
+        const targetCustomerPath = isHsrtCustomer ? getFirstCustomerMenuPath() : "/data_status/hsrt/cross_analysis";
+        if (isMounted) navigate(targetCustomerPath, { replace: true });
         return;
       }
 

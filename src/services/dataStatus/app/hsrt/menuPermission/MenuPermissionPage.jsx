@@ -1,6 +1,6 @@
 import { useState, useEffect, useMemo, useContext, cloneElement } from 'react';
 import DataHeader from "@/services/dataStatus/components/DataHeader";
-import { Search, UserPlus, Info } from "lucide-react";
+import { Search, UserPlus, Info, Check } from "lucide-react";
 import { useSelector } from "react-redux";
 import { DropDownList } from "@progress/kendo-react-dropdowns";
 import { DatePicker } from "@progress/kendo-react-dateinputs";
@@ -18,6 +18,37 @@ const ROLE_OPTIONS = [
     { text: "연구원(읽기, 쓰기)", value: "editor" },
     { text: "연구원(읽기)", value: "viewer" },
     { text: "H-SRT고객", value: "client" }
+];
+
+const CUSTOMER_MENU_OPTIONS = ["문항추가", "교차분석", "추가분석"];
+const DEFAULT_CUSTOMER_MENUS = ["교차분석", "추가분석"];
+const CUSTOMER_MENU_TO_PERMISSION = {
+    "문항추가": "page.setting.add_question",
+    "교차분석": "page.analysis.cross",
+    "추가분석": "page.analysis.additional",
+};
+
+const normalizeCustomerMenus = (rawMenus, fallbackPermissions = []) => {
+    if (Array.isArray(rawMenus) && rawMenus.length > 0) {
+        const valid = CUSTOMER_MENU_OPTIONS.filter((m) => rawMenus.includes(m));
+        if (valid.length > 0) return valid;
+    }
+    if (typeof rawMenus === "string" && rawMenus.trim() !== "") {
+        const split = rawMenus.split(",").map((s) => s.trim());
+        const valid = CUSTOMER_MENU_OPTIONS.filter((m) => split.includes(m));
+        if (valid.length > 0) return valid;
+    }
+    if (Array.isArray(fallbackPermissions) && fallbackPermissions.length > 0) {
+        const derived = [];
+        if (fallbackPermissions.includes("page.setting.add_question")) derived.push("문항추가");
+        if (fallbackPermissions.includes("page.analysis.cross")) derived.push("교차분석");
+        if (fallbackPermissions.includes("page.analysis.additional")) derived.push("추가분석");
+        if (derived.length > 0) return derived;
+    }
+    return [...DEFAULT_CUSTOMER_MENUS];
+};
+
+const _ROLE_LIST_REF = [
 ];
 
 const getPermissionsArrayForRole = (role) => {
@@ -103,6 +134,15 @@ const MenuPermissionPage = () => {
     const [selectedUser, setSelectedUser] = useState(null);
     const [selectedRole, setSelectedRole] = useState("");
     const [expiredDate, setExpiredDate] = useState(() => moment().add(100, "years").toDate());
+    const [selectedShowMenus, setSelectedShowMenus] = useState(() => [...DEFAULT_CUSTOMER_MENUS]);
+
+    const toggleCustomerMenu = (menuName) => {
+        setSelectedShowMenus((prev) => {
+            const exists = prev.includes(menuName);
+            const next = exists ? prev.filter((m) => m !== menuName) : [...prev, menuName];
+            return CUSTOMER_MENU_OPTIONS.filter((m) => next.includes(m));
+        });
+    };
 
     const [searchQuery, setSearchQuery] = useState("");
     const [loading, setLoading] = useState(false);
@@ -276,18 +316,33 @@ const MenuPermissionPage = () => {
 
             // H-SRT고객(client)이면 pagesMembersSet API를 custom_srt 역할과 user 키로 호출
             if (selectedRole === 'client') {
+                const orderedMenus = CUSTOMER_MENU_OPTIONS.filter((m) => selectedShowMenus.includes(m));
+                if (orderedMenus.length === 0) {
+                    modal.showAlert("알림", "활성화할 메뉴를 최소 1개 이상 선택해 주세요.");
+                    setLoading(false);
+                    return;
+                }
                 const res = await pagesMembersSet.mutateAsync({
                     params: {
                         pageid: pageId,
                         role: "custom_srt",
                         user: authUserId || "",
-                        user_id: userId === "H-SRT고객" ? "" : userId,
-                        expiration: moment(expiredDate).format("YYYY-MM-DD") + " 23:59:59"
+                        ...(userId && userId !== "H-SRT고객" ? { user_id: userId } : {}),
+                        expiration: moment(expiredDate).format("YYYY-MM-DD") + " 23:59:59",
+                        show_menus: orderedMenus,
+                        permissions: orderedMenus.map((m) => CUSTOMER_MENU_TO_PERMISSION[m]).filter(Boolean)
                     }
                 });
 
                 if (String(res?.success) === '777') {
-                    modal.showAlert("알림", "H-SRT고객의 대시보드 권한이 설정되었습니다.");
+                    const createdInfo = res?.resultjson || res?.data?.resultjson || {};
+                    const successMsg = isClientEditMode
+                        ? "H-SRT고객의 활성화 메뉴 및 권한이 수정되었습니다."
+                        : (createdInfo.user_id
+                            ? `H-SRT고객 대시보드 권한이 등록되었습니다.\n생성된 고객 ID: ${createdInfo.user_id}`
+                            : "H-SRT고객의 대시보드 권한이 설정되었습니다.");
+                    modal.showAlert("알림", successMsg);
+                    setSelectedShowMenus([...DEFAULT_CUSTOMER_MENUS]);
                     setSelectedUser(null);
                     setSelectedRole("");
                     setExpiredDate(moment().add(100, "years").toDate());
@@ -400,7 +455,12 @@ const MenuPermissionPage = () => {
                 expiredDate: (item.role === 'custom_srt' || item.role === 'client') ? formatDate(expired) : "-",
                 selected: selectedUser?.user_id === item.user_id || selectedUser?.worker_id === item.user_id,
                 roleText: item.role === "admin" ? "관리자 (관리, 읽기,쓰기)" : item.role === "editor" ? "연구원(읽기, 쓰기)" : (item.role === "custom_srt" || item.role === "client") ? "H-SRT고객" : "연구원(읽기)",
-                allowedMenusText: getPermissionsText(item.permissions)
+                allowedMenusText: (item.role === 'custom_srt' || item.role === 'client')
+                    ? (Array.isArray(item.show_menus) && item.show_menus.length > 0 ? item.show_menus.join(", ") : "-")
+                    : "-",
+                customerMenus: (item.role === 'custom_srt' || item.role === 'client')
+                    ? (Array.isArray(item.show_menus) ? item.show_menus : (typeof item.show_menus === 'string' && item.show_menus.trim() ? item.show_menus.split(',').map(s => s.trim()).filter(Boolean) : []))
+                    : null
             };
         });
     }, [pageMembers, selectedUser]);
@@ -503,6 +563,7 @@ const MenuPermissionPage = () => {
                                     const prevRole = selectedRole;
                                     setSelectedRole(roleVal);
                                     if (roleVal === "client") {
+                                        setSelectedShowMenus([...DEFAULT_CUSTOMER_MENUS]);
                                         setSelectedUser({
                                             worker_id: "H-SRT고객",
                                             worker_name: "H-SRT고객",
@@ -521,6 +582,102 @@ const MenuPermissionPage = () => {
 
                         {selectedRole === "client" ? (
                             <div className="mp-form-field">
+                                {isClientEditMode && selectedUser?.worker_id && selectedUser.worker_id !== "H-SRT고객" && (
+                                    <div style={{ display: 'flex', flexDirection: 'column', gap: '6px', marginBottom: '16px' }}>
+                                        <label className="mp-form-label">고객 ID</label>
+                                        <input
+                                            type="text"
+                                            className="mp-input-disabled"
+                                            value={selectedUser.worker_id}
+                                            disabled
+                                        />
+                                    </div>
+                                )}
+
+                                <div style={{ display: 'flex', flexDirection: 'column', gap: '6px', marginBottom: '16px' }}>
+                                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+                                        <label className="mp-form-label">
+                                            활성화 메뉴 선택 <span className="mp-required">*</span>
+                                        </label>
+                                        <div style={{ display: 'flex', alignItems: 'center' }}>
+                                            <button
+                                                type="button"
+                                                onClick={() => {
+                                                    const isAll = selectedShowMenus.length === CUSTOMER_MENU_OPTIONS.length;
+                                                    setSelectedShowMenus(isAll ? [...DEFAULT_CUSTOMER_MENUS] : [...CUSTOMER_MENU_OPTIONS]);
+                                                }}
+                                                disabled={loading}
+                                                style={{
+                                                    border: '1px solid #CBD5E1',
+                                                    background: '#FFFFFF',
+                                                    color: '#475569',
+                                                    fontSize: '11px',
+                                                    fontWeight: 600,
+                                                    padding: '2px 7px',
+                                                    borderRadius: '4px',
+                                                    cursor: loading ? 'default' : 'pointer',
+                                                }}
+                                            >
+                                                {selectedShowMenus.length === CUSTOMER_MENU_OPTIONS.length ? '기본만 선택' : '전체 선택'}
+                                            </button>
+                                        </div>
+                                    </div>
+                                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '8px' }}>
+                                        {CUSTOMER_MENU_OPTIONS.map((menuName) => {
+                                            const isChecked = selectedShowMenus.includes(menuName);
+                                            return (
+                                                <button
+                                                    key={menuName}
+                                                    type="button"
+                                                    disabled={loading}
+                                                    onClick={() => toggleCustomerMenu(menuName)}
+                                                    style={{
+                                                        display: 'flex',
+                                                        alignItems: 'center',
+                                                        justifyContent: 'center',
+                                                        gap: '6px',
+                                                        height: '38px',
+                                                        padding: '0 8px',
+                                                        borderRadius: '7px',
+                                                        border: isChecked
+                                                            ? '1.5px solid var(--srt-primary-500, #3B82F6)'
+                                                            : '1px solid #CBD5E1',
+                                                        background: isChecked
+                                                            ? 'var(--srt-primary-50, #EFF6FF)'
+                                                            : '#FFFFFF',
+                                                        color: isChecked
+                                                            ? 'var(--srt-primary-700, #1D4ED8)'
+                                                            : '#475569',
+                                                        cursor: loading ? 'default' : 'pointer',
+                                                        transition: 'all 0.15s',
+                                                        userSelect: 'none',
+                                                    }}
+                                                >
+                                                    <span style={{
+                                                        width: '15px',
+                                                        height: '15px',
+                                                        borderRadius: '4px',
+                                                        background: isChecked ? 'var(--srt-primary-500, #3B82F6)' : '#FFFFFF',
+                                                        border: isChecked ? '1px solid var(--srt-primary-500, #3B82F6)' : '1px solid #CBD5E1',
+                                                        display: 'inline-flex',
+                                                        alignItems: 'center',
+                                                        justifyContent: 'center',
+                                                        flexShrink: 0,
+                                                    }}>
+                                                        {isChecked && <Check size={11} color="#FFFFFF" strokeWidth={3} />}
+                                                    </span>
+                                                    <span style={{ fontSize: '12.5px', fontWeight: isChecked ? 700 : 500, whiteSpace: 'nowrap' }}>
+                                                        {menuName}
+                                                    </span>
+                                                </button>
+                                            );
+                                        })}
+                                    </div>
+                                    <span style={{ fontSize: '11.5px', color: '#64748B' }}>
+                                        복수 선택 가능 · 고객 접속 시 선택한 메뉴만 노출됩니다.
+                                    </span>
+                                </div>
+
                                 <label className="mp-form-label">만료 일자 <span className="mp-required">*</span></label>
                                 <DatePicker
                                     value={expiredDate}
@@ -570,6 +727,7 @@ const MenuPermissionPage = () => {
                                         setSelectedUser(null);
                                         setSelectedRole("");
                                         setExpiredDate(moment().add(100, "years").toDate());
+                                        setSelectedShowMenus([...DEFAULT_CUSTOMER_MENUS]);
                                     }}
                                     style={{
                                         flex: 1,
@@ -642,7 +800,7 @@ const MenuPermissionPage = () => {
                                 height: "100%",
                                 data: processedData.data,
                                 total: processedData.total,
-                                dataItemKey: "user_id",
+                                dataItemKey: "no",
                                 reorderable: true,
                                 rowRender: rowRender,
                                 sortable: { mode: "multiple", allowUnsort: true },
@@ -660,6 +818,11 @@ const MenuPermissionPage = () => {
                                         position: getWorkerPosition(member.user_id)
                                     });
                                     setSelectedRole(member.role === 'custom_srt' ? 'client' : member.role);
+                                    if (member.role === 'custom_srt' || member.role === 'client') {
+                                        setSelectedShowMenus(normalizeCustomerMenus(member.show_menus, member.permissions));
+                                    } else {
+                                        setSelectedShowMenus([...DEFAULT_CUSTOMER_MENUS]);
+                                    }
 
                                     if (member.role === 'custom_srt' || member.role === 'client') {
                                         if (member.expiration) {
@@ -669,6 +832,7 @@ const MenuPermissionPage = () => {
                                         }
                                     } else {
                                         setExpiredDate(moment().add(100, "years").toDate());
+                                        setSelectedShowMenus([...DEFAULT_CUSTOMER_MENUS]);
                                     }
                                 }
                             }}
@@ -677,7 +841,51 @@ const MenuPermissionPage = () => {
                             <Column field="worker_name" title="이름" width="100px" />
                             <Column field="user_id" title="ID" />
                             <Column field="roleText" title="권한 구분" />
-                            {/* <Column field="allowedMenusText" title="허용 메뉴" /> */}
+                            <Column
+                                field="allowedMenusText"
+                                title="활성화 메뉴"
+                                width="210px"
+                                cell={(props) => {
+                                    const menus = props.dataItem.customerMenus;
+                                    if (!Array.isArray(menus)) {
+                                        return (
+                                            <td style={{ textAlign: "center", color: "#94A3B8", fontSize: "12px" }}>
+                                                -
+                                            </td>
+                                        );
+                                    }
+                                    if (menus.length === 0) {
+                                        return (
+                                            <td style={{ textAlign: "center", color: "#94A3B8", fontSize: "12px" }}>
+                                                미지정
+                                            </td>
+                                        );
+                                    }
+                                    return (
+                                        <td style={{ textAlign: "center" }}>
+                                            <div style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: "4px", flexWrap: "wrap" }}>
+                                                {menus.map((m) => (
+                                                    <span
+                                                        key={m}
+                                                        style={{
+                                                            fontSize: "11px",
+                                                            fontWeight: 600,
+                                                            padding: "2px 7px",
+                                                            borderRadius: "4px",
+                                                            background: "var(--srt-primary-50, #EFF6FF)",
+                                                            color: "var(--srt-primary-700, #1D4ED8)",
+                                                            border: "1px solid var(--srt-primary-200, #BFDBFE)",
+                                                            whiteSpace: "nowrap",
+                                                        }}
+                                                    >
+                                                        {m}
+                                                    </span>
+                                                ))}
+                                            </div>
+                                        </td>
+                                    );
+                                }}
+                            />
                             <Column field="regDate" title="등록일" width="160px" />
                             <Column field="expiredDate" title="만료일" width="160px" />
                             <Column
