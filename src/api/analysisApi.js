@@ -3,8 +3,6 @@ import { apiAxios } from "@/config/axios/Axios.jsx";
 import store from "@/common/redux/store/Store";
 import { AES256 } from "@/common/utils/AES256";
 
-export const INTERNAL_KEY = "cGZeWyxlli5N4FRSwMAsbbRoNzJEhFkocore";
-
 function getCookie(name) {
   if (typeof document === "undefined") return "";
   const safe = name.replace(/([.$?*|{}()[\]\\/+^])/g, "\\$1");
@@ -62,7 +60,6 @@ function buildAuthHeaders(extra = {}, explicitUser = "") {
   const userId = resolveCurrentUserId(explicitUser);
 
   const headers = {
-    "X-Internal-Key": INTERNAL_KEY,
     ...(xAuthToken ? { "X-Auth-Token": xAuthToken } : {}),
     ...(bearer ? { Authorization: `Bearer ${bearer}` } : {}),
     ...(userId
