@@ -47,7 +47,7 @@ function resolveCurrentUserId(explicitUser) {
 }
 
 function getAuthToken() {
-  return getCookie("X-Auth-Token") || "";
+  return (getCookie("X-Auth-Token") || getCookie("TOKEN") || "").trim();
 }
 
 function getBearerToken() {

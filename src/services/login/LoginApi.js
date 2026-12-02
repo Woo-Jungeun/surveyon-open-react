@@ -56,11 +56,21 @@ export function LoginApi() {
                     );
                     // 2) 쿠키 저장 (로그인키 & X-Auth-Token)
                     const cookieOptions = { path: "/", sameSite: "Lax" }; // 필요시 secure:true
+                    const authToken = String(
+                        res?.token ||
+                        res?.Token ||
+                        res?.resultjson?.token ||
+                        res?.resultjson?.Token ||
+                        info?.token ||
+                        info?.Token ||
+                        loginkey ||
+                        ""
+                    ).trim();
                     if (loginkey) {
-                        setCookie("TOKEN", loginkey, cookieOptions);
+                        setCookie("TOKEN", String(loginkey).trim(), cookieOptions);
                     }
-                    if (res?.Token) {
-                        setCookie("X-Auth-Token", res.Token, cookieOptions);
+                    if (authToken) {
+                        setCookie("X-Auth-Token", authToken, cookieOptions);
                     }
                     localStorage.removeItem("hsrtCustomerState");
 
@@ -191,6 +201,7 @@ export function LoginApi() {
         async (payload) => await api.post(payload, "/Login/logout", "API_BASE_URL_PROJECT"),
         {
             onSuccess: (res, v) => {
+                removeCookie("TOKEN", { path: "/" });
                 removeCookie("X-Auth-Token", { path: "/" });
                 localStorage.removeItem("X-Auth-Token"); // 혹시 모르니 로컬스토리지도 삭제
                 sessionStorage.removeItem("openai_balance");

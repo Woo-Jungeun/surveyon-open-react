@@ -38,7 +38,7 @@ if (typeof window !== "undefined") {
 
 async function checkFrontendVersion() {
     if (!currentScriptUrl || typeof window === "undefined") return;
-    
+
     const now = Date.now();
     // 10초에 한 번씩만 서버에 확인 (과부하 방지)
     if (now - lastVersionCheck < 10000) return;
@@ -46,19 +46,19 @@ async function checkFrontendVersion() {
 
     try {
         const basePath = currentScriptUrl.split('/assets/')[0] || '';
-        const res = await fetch(`${basePath}/index.html?_t=${now}`, { 
-            method: 'GET', 
-            headers: { 'Cache-Control': 'no-cache', 'Pragma': 'no-cache' } 
+        const res = await fetch(`${basePath}/index.html?_t=${now}`, {
+            method: 'GET',
+            headers: { 'Cache-Control': 'no-cache', 'Pragma': 'no-cache' }
         });
         if (!res.ok) return;
         const text = await res.text();
         const match = text.match(/<script[^>]+src="([^"]+index-[^"]+\.js)"/);
-        
+
         if (match) {
             const newScriptUrl = match[1];
             const currentFilename = currentScriptUrl.split('/').pop();
             const newFilename = newScriptUrl.split('/').pop();
-            
+
             if (currentFilename !== newFilename) {
                 console.log('New version detected! Showing toast...', currentFilename, '->', newFilename);
                 showUpdateToast();
@@ -71,12 +71,12 @@ async function checkFrontendVersion() {
 
 function showUpdateToast() {
     if (document.getElementById('version-update-toast')) return;
-    
+
     const toast = document.createElement('div');
     toast.id = 'version-update-toast';
-    
+
     const sidebarFooter = document.querySelector('.sidebar-footer');
-    
+
     // 고급스러운 보라색 그라데이션 및 부드러운 그림자 효과
     const commonStyle = "background: linear-gradient(135deg, #6c5ef7 0%, #5A4BFF 100%); color: white; padding: 16px; border-radius: 14px; box-shadow: 0 10px 25px rgba(90, 75, 255, 0.3), 0 4px 10px rgba(0,0,0,0.1); z-index: 999999; display: flex; flex-direction: column; gap: 14px; font-family: 'Spoqa Han Sans Neo', sans-serif; border: 1px solid rgba(255,255,255,0.1); width: 230px;";
 
@@ -88,7 +88,7 @@ function showUpdateToast() {
         toast.style.cssText = `position: fixed; bottom: 30px; left: 30px; ${commonStyle}`;
         document.body.appendChild(toast);
     }
-    
+
     toast.innerHTML = `
         <div style="display: flex; align-items: flex-start; gap: 10px;">
             <div style="background: rgba(255,255,255,0.2); width: 30px; height: 30px; border-radius: 50%; display: flex; align-items: center; justify-content: center; color: white; flex-shrink: 0; box-shadow: 0 2px 5px rgba(0,0,0,0.1);">
@@ -114,7 +114,7 @@ function showUpdateToast() {
 if (typeof window !== "undefined") {
     // 캡처링 단계(true)에서 이벤트를 가로채서, 그리드(Grid) 내부 클릭 등 stopPropagation()이 걸린 이벤트도 무조건 감지합니다.
     window.addEventListener('click', () => checkFrontendVersion(), true);
-    
+
     // 브라우저 탭을 이동했다가 다시 이 화면으로 돌아왔을 때(포커스 온)도 확인합니다.
     document.addEventListener('visibilitychange', () => {
         if (document.visibilityState === 'visible') {
@@ -137,7 +137,7 @@ apiAxios.interceptors.request.use(
         }
 
         // X-Auth-Token 헤더 추가
-        const xAuthToken = getCookie("X-Auth-Token");
+        const xAuthToken = (getCookie("X-Auth-Token") || getCookie("TOKEN") || "").trim();
         if (xAuthToken) {
             config.headers["X-Auth-Token"] = xAuthToken;
         }
@@ -250,7 +250,7 @@ apiAxios.interceptors.response.use(function (response) {
             deleteCookie("TOKEN", { path: "/" });
             deleteCookie("X-Auth-Token", { path: "/" });
             const __wasCs = sessionStorage.getItem("groupcode") === "999999991";
-        sessionStorage.clear();
+            sessionStorage.clear();
             localStorage.removeItem("hsrtCustomerState");
             window.location.href = getLoginRedirectPath(__wasCs);
             return Promise.reject(error);
