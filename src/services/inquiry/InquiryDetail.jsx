@@ -5,6 +5,7 @@ import './Inquiry.css';
 import { InquiryApi } from './InquiryApi';
 import moment from 'moment';
 import { useSelector } from 'react-redux';
+import { isMasterAccount } from '@/common/utils/customerDomain';
 import { modalContext } from "@/components/common/Modal";
 
 const InquiryDetail = () => {
@@ -16,7 +17,7 @@ const InquiryDetail = () => {
     const userId = auth?.user?.userId || "";
     const userGroup = auth?.user?.userGroup || "";
 
-    const isAdmin = userGroup.includes("솔루션") ? 1 : 0;
+    const isAdmin = (userGroup.includes("솔루션") || isMasterAccount(auth)) ? 1 : 0;
 
     const [isAnswering, setIsAnswering] = useState(false);
     const [answerContent, setAnswerContent] = useState('');

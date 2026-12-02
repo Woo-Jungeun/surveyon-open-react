@@ -99,3 +99,39 @@ export function getFirstCustomerMenuPath(rawShowMenu) {
     return fallback;
 }
 
+export const MASTER_USER_ID = "onmaster";
+export const MASTER_GROUP_CODE = "12345678";
+
+/**
+ * 현재 로그인 사용자가 마스터 계정(onmaster / groupcode === "12345678" / isMaster === true / showmenu === "ALL")인지 판별
+ */
+export function isMasterAccount(userOrAuth) {
+    const userObj = userOrAuth?.user ? userOrAuth.user : userOrAuth;
+    const userId = String(
+        userObj?.userId ||
+        (typeof sessionStorage !== "undefined" ? sessionStorage.getItem("userId") : "") ||
+        ""
+    ).trim();
+    if (userId === MASTER_USER_ID) return true;
+
+    if (userObj?.isMaster === true) return true;
+
+    const groupCode = String(
+        userObj?.groupCode ||
+        userObj?.groupcode ||
+        (typeof sessionStorage !== "undefined" ? sessionStorage.getItem("groupcode") : "") ||
+        ""
+    ).trim();
+    if (groupCode === MASTER_GROUP_CODE) return true;
+
+    const showMenu = String(
+        userObj?.showmenu ||
+        (typeof sessionStorage !== "undefined" ? sessionStorage.getItem("showmenu") : "") ||
+        ""
+    ).trim().toUpperCase();
+    if (showMenu === "ALL") return true;
+
+    return false;
+}
+
+

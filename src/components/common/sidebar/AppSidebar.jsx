@@ -18,7 +18,7 @@ import ProjectSelectionModal from "@/services/dataStatus/app/menuBar/ProjectSele
 import { logMenuEnter } from "@/services/mainList/MainListApi.js";
 import PageListPopup from "@/services/dataStatus/app/variable/PageListPopup";
 import BrandThemeModal, { loadAndApplySavedBrandTheme } from "@/services/dataStatus/app/menuBar/BrandThemeModal";
-import { getFirstCustomerMenuPath } from "@/common/utils/customerDomain";
+import { getFirstCustomerMenuPath, isMasterAccount } from "@/common/utils/customerDomain";
 import { MenuBarApi as DataStatusMenuBarApi } from "@/services/dataStatus/app/menuBar/MenuBarApi";
 import { VariablePageApi } from "@/services/dataStatus/app/variable/VariablePageApi";
 import { DpRequestPageApi } from "@/services/dataStatus/app/hsrt/dpRequest/DpRequestPageApi";
@@ -61,8 +61,9 @@ const AppSidebar = ({ service, onOpenProjectModal, id = "app-sidebar", ...restSi
   const userGroup = auth?.user?.userGroup || "";
   const userAuth = auth?.user?.userAuth || "";
   const groupCode = sessionStorage.getItem("groupcode") || "";
-  const isAiSolutionTeam = userGroup === "AI솔루션팀";
-  const isHsrtCustomer = userGroup === "H-SRT고객" || groupCode === "999999991";
+  const isMaster = isMasterAccount(auth);
+  const isAiSolutionTeam = userGroup === "AI솔루션팀" || isMaster;
+  const isHsrtCustomer = !isMaster && (userGroup === "H-SRT고객" || groupCode === "999999991");
 
   // 공통 프로젝트 정보 (세션 스토리지 기반)
   const projectnum = sessionStorage.getItem("projectnum");
@@ -745,7 +746,7 @@ const AppSidebar = ({ service, onOpenProjectModal, id = "app-sidebar", ...restSi
         }).filter(group => group.items.length > 0);
       }
     } else {
-      if (isViewer) {
+      if (!isMaster && isViewer) {
         computedMenuGroups = computedMenuGroups.map(group => {
           const filteredItems = group.items.filter(item =>
             item.label === "교차분석" || item.label === "AI 요약보고서"
@@ -761,7 +762,7 @@ const AppSidebar = ({ service, onOpenProjectModal, id = "app-sidebar", ...restSi
       groupCode === "999999991" ||
       currentMyRole === "custom_srt";
 
-    const showAdminMenu = !isBlockedFromPermission && (currentMyRole === "admin" || (currentMyRole === "" && isAiSolutionTeam));
+    const showAdminMenu = isMaster || (!isBlockedFromPermission && (currentMyRole === "admin" || (currentMyRole === "" && isAiSolutionTeam)));
     if (showAdminMenu) {
       computedMenuGroups.push({
         label: "시스템 관리",
@@ -943,6 +944,7 @@ const AppSidebar = ({ service, onOpenProjectModal, id = "app-sidebar", ...restSi
   // 권한별 접근 페이지 제어 (페이지 진입/갱신 시 강제 리다이렉트)
   useEffect(() => {
     if (currentMode !== "hsrt") return;
+    if (isMasterAccount(auth)) return;
     const myRole = pageState.myRole || sessionStorage.getItem("myRole") || "";
     const groupCode = sessionStorage.getItem("groupcode") || "";
     const userName = auth?.user?.userName || "";

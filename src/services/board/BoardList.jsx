@@ -1,4 +1,4 @@
-﻿import React, { useState, useEffect, useContext } from 'react';
+import React, { useState, useEffect, useContext } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Megaphone, FileText, History, PenSquare, Search, Paperclip, Lock, Home, Pin } from 'lucide-react';
 import './Board.css';
@@ -6,6 +6,7 @@ import { BoardApi } from "@/services/board/BoardApi";
 import { modalContext } from "@/components/common/Modal";
 import moment from 'moment';
 import { useSelector } from 'react-redux';
+import { isMasterAccount } from '@/common/utils/customerDomain';
 
 const BoardList = ({ type = 'notice' }) => {
     const navigate = useNavigate();
@@ -16,7 +17,7 @@ const BoardList = ({ type = 'notice' }) => {
     const auth = useSelector((store) => store.auth);
     const userGroup = auth?.user?.userGroup || "";
     const userId = auth?.user?.userId || "";
-    const isAdmin = userGroup.includes("AI솔루션") ? 1 : 0;
+    const isAdmin = (userGroup.includes("AI솔루션") || isMasterAccount(auth)) ? 1 : 0;
     // API 연동
     const { noticeList, patchNotesList } = BoardApi();
     const [apiData, setApiData] = useState([]);

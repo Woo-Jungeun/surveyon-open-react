@@ -5,6 +5,7 @@ import './Board.css';
 import { BoardApi } from "@/services/board/BoardApi";
 import { modalContext } from "@/components/common/Modal";
 import { useSelector } from 'react-redux';
+import { isMasterAccount } from '@/common/utils/customerDomain';
 
 const BoardWrite = () => {
     const { type, id } = useParams(); // id가 있으면 수정 모드
@@ -14,7 +15,7 @@ const BoardWrite = () => {
     const auth = useSelector((store) => store.auth);
     const userGroup = auth?.user?.userGroup || "";
     const userId = auth?.user?.userId || "";
-    const isAdmin = userGroup.includes("AI솔루션") ? 1 : 0;
+    const isAdmin = (userGroup.includes("AI솔루션") || isMasterAccount(auth)) ? 1 : 0;
 
     // API 연동
     const { noticeTransaction, patchNotesTransaction, noticeDetail, patchNotesDetail } = BoardApi();

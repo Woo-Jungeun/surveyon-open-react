@@ -8,7 +8,7 @@ import { modalContext } from "@/components/common/Modal.jsx";
 import { AES256 } from "@/common/utils/AES256"
 import { useNavigate, useLocation } from "react-router-dom";
 import { persistor } from "@/common/redux/store/StorePersist.jsx";
-import { getLoginRedirectPath, getFirstCustomerMenuPath } from "@/common/utils/customerDomain";
+import { getLoginRedirectPath, getFirstCustomerMenuPath, MASTER_GROUP_CODE, MASTER_USER_ID } from "@/common/utils/customerDomain";
 
 export function LoginApi() {
     const dispatch = useDispatch();
@@ -45,6 +45,37 @@ export function LoginApi() {
                     const out = parseOutput(res?.output);
                     const info = Array.isArray(out) ? out[0] : out || {};
                     const { username = "", groupposition = "", loginkey = "", expiration = "" } = info;
+                    const resolvedUserId = String(v?.user ?? "").trim();
+                    const resolvedGroupCode = String(
+                        info?.groupcode ||
+                        info?.groupCode ||
+                        res?.groupcode ||
+                        res?.groupCode ||
+                        res?.resultjson?.groupCode ||
+                        res?.resultjson?.groupcode ||
+                        (resolvedUserId === MASTER_USER_ID ? MASTER_GROUP_CODE : "")
+                    ).trim();
+                    const rawEmpShowMenu = res?.show_menus ?? res?.showmenu ?? info?.showmenu ?? "";
+                    const empShowMenu = Array.isArray(rawEmpShowMenu) ? rawEmpShowMenu.join(",") : String(rawEmpShowMenu || "").trim();
+                    const isMaster = Boolean(
+                        res?.isMaster ||
+                        info?.isMaster ||
+                        resolvedUserId === MASTER_USER_ID ||
+                        resolvedGroupCode === MASTER_GROUP_CODE ||
+                        empShowMenu.toUpperCase() === "ALL"
+                    );
+                    if (resolvedGroupCode) {
+                        sessionStorage.setItem("groupcode", resolvedGroupCode);
+                    } else {
+                        sessionStorage.removeItem("groupcode");
+                    }
+                    if (isMaster) {
+                        sessionStorage.setItem("showmenu", "ALL");
+                    } else if (empShowMenu) {
+                        sessionStorage.setItem("showmenu", empShowMenu);
+                    } else {
+                        sessionStorage.removeItem("showmenu");
+                    }
 
                     // 1) redux 저장
                     dispatch(
@@ -52,6 +83,8 @@ export function LoginApi() {
                             userId: v?.user ?? "",       // mutate 시 넘긴 값
                             userNm: username,
                             userGroup: groupposition,
+                            groupCode: resolvedGroupCode,
+                            isMaster,
                         })
                     );
                     // 2) 쿠키 저장 (로그인키 & X-Auth-Token)
@@ -110,6 +143,13 @@ export function LoginApi() {
                     const rawShowMenu = res.show_menus ?? res.showmenu ?? "";
                     const showmenu = Array.isArray(rawShowMenu) ? rawShowMenu.join(",") : String(rawShowMenu || "");
                     const groupcode = res.groupcode || "";
+                    const resolvedCsUserId = String(v?.user ?? "").trim();
+                    const isCsMaster = Boolean(
+                        res?.isMaster ||
+                        resolvedCsUserId === MASTER_USER_ID ||
+                        groupcode === MASTER_GROUP_CODE ||
+                        String(showmenu || "").trim().toUpperCase() === "ALL"
+                    );
                     const page_title = res.page_title || "";
 
                     // 프로젝트, 페이지, 권한 메뉴 정보를 세션 스토리지에 저장
@@ -147,7 +187,9 @@ export function LoginApi() {
                         login({
                             userId: v?.user ?? "",
                             userNm: groupcode === "999999991" ? "H-SRT고객" : (res.username || "고객"),
-                            userGroup: groupcode === "999999991" ? "H-SRT고객" : (res.groupposition || "고객"),
+                            userGroup: groupcode === "999999991" ? "H-SRT고객" : (res.groupposition || (isCsMaster ? "관리자" : "고객")),
+                            groupCode: groupcode || (isCsMaster ? MASTER_GROUP_CODE : ""),
+                            isMaster: isCsMaster,
                         })
                     );
 
@@ -159,7 +201,7 @@ export function LoginApi() {
                     }
 
                     // 3) 이동 처리 (H-SRT고객은 지정된 첫 번째 권한 메뉴로 바로 이동)
-                    let targetPath = "/data_status/hsrt/cross_analysis";
+                    let targetPath = isCsMaster ? "/" : "/data_status/hsrt/cross_analysis";
                     if (groupcode === "999999991" && showmenu) {
                         const firstMenuLabel = showmenu.split(",")[0].replace(/\s+/g, "").toLowerCase();
                         const menuPathMap = {

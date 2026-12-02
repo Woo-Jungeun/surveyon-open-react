@@ -4,6 +4,7 @@ import { ArrowLeft, Save, Lock, Unlock, Upload, X, FileText, CornerDownRight, Ch
 import { InquiryApi } from './InquiryApi';
 import './Inquiry.css';
 import { useSelector } from "react-redux";
+import { isMasterAccount } from "@/common/utils/customerDomain";
 import { useContext } from 'react';
 import { modalContext } from "@/components/common/Modal";
 
@@ -14,7 +15,7 @@ const InquiryWrite = () => {
     const userName = auth?.user?.userNm || "";
     const userId = auth?.user?.userId || "";
     const userGroup = auth?.user?.userGroup || "";
-    const isAdmin = userGroup.includes("솔루션") ? 1 : 0;
+    const isAdmin = (userGroup.includes("솔루션") || isMasterAccount(auth)) ? 1 : 0;
 
     const { id } = useParams(); // id가 있으면 수정 모드
     const location = useLocation();

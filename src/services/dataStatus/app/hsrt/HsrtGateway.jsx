@@ -2,7 +2,7 @@ import { useEffect } from "react";
 import { useNavigate } from "react-router-dom";
 import { useSelector } from "react-redux";
 import { DpRequestPageApi } from "./dpRequest/DpRequestPageApi";
-import { getFirstCustomerMenuPath } from "@/common/utils/customerDomain";
+import { getFirstCustomerMenuPath, isMasterAccount } from "@/common/utils/customerDomain";
 
 export default function HsrtGateway() {
   const navigate = useNavigate();
@@ -18,10 +18,11 @@ export default function HsrtGateway() {
       const myRole = sessionStorage.getItem("myRole");
       const groupcode = sessionStorage.getItem("groupcode");
       const userId = auth?.user?.userId;
-      const isHsrtCustomer = auth?.user?.userGroup === "H-SRT고객" || groupcode === "999999991";
+      const isMaster = isMasterAccount(auth);
+      const isHsrtCustomer = !isMaster && (auth?.user?.userGroup === "H-SRT고객" || groupcode === "999999991");
 
-      // 1. H-SRT 고객이거나 viewer 역할이면 무조건 교차분석
-      if (isHsrtCustomer || myRole === "viewer") {
+      // 1. H-SRT 고객이거나 viewer 역할이면 무조건 교차분석 (단, 마스터 계정은 제외)
+      if (!isMaster && (isHsrtCustomer || myRole === "viewer")) {
         const targetCustomerPath = isHsrtCustomer ? getFirstCustomerMenuPath() : "/data_status/hsrt/cross_analysis";
         if (isMounted) navigate(targetCustomerPath, { replace: true });
         return;

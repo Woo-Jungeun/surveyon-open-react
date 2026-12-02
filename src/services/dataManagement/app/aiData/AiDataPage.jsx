@@ -10,6 +10,7 @@ import { modalContext } from "@/components/common/Modal.jsx";
 import KendoGridV2, { GridColumn as Column } from '@/components/kendo/KendoGridV2';
 import { useSelector } from 'react-redux';
 import { AiDataPageApi } from './AiDataPageApi';
+import { isMasterAccount } from '@/common/utils/customerDomain';
 
 
 const FAILURE_CLASS_MAP = {
@@ -60,7 +61,7 @@ const AiDataPage = () => {
 
     // AI 데이터 작업 상태
     const auth = useSelector((store) => store.auth);
-    const isAiSolutionTeam = auth?.user?.userGroup === "AI솔루션팀";
+    const isAiSolutionTeam = auth?.user?.userGroup === "AI솔루션팀" || isMasterAccount(auth);
     const [progressInfo, setProgressInfo] = useState(null);
     const [jobError, setJobError] = useState("");
     const { viewQaJobs, getQaTicket, runQaE2eJobs, resetTestPids, exportTestData, checkRunnerStatus, resumeQaJobs, stopQaJob, checkRunnerActive } = AiDataPageApi();

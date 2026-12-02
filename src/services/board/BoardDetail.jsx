@@ -6,6 +6,7 @@ import { BoardApi } from "@/services/board/BoardApi";
 import moment from 'moment';
 import { modalContext } from "@/components/common/Modal";
 import { useSelector } from 'react-redux';
+import { isMasterAccount } from '@/common/utils/customerDomain';
 
 const BoardDetail = () => {
     const { type, id } = useParams();
@@ -16,7 +17,7 @@ const BoardDetail = () => {
     const auth = useSelector((store) => store.auth);
     const userGroup = auth?.user?.userGroup || "";
     const userId = auth?.user?.userId || "";
-    const isAdmin = userGroup.includes("AI솔루션") ? 1 : 0;
+    const isAdmin = (userGroup.includes("AI솔루션") || isMasterAccount(auth)) ? 1 : 0;
 
     // API 연동
     const { noticeDetail, patchNotesDetail, noticeTransaction, patchNotesTransaction } = BoardApi();

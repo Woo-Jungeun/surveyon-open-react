@@ -6,6 +6,7 @@ import './Inquiry.css';
 import { InquiryApi } from './InquiryApi';
 import { useEffect } from 'react';
 import { useSelector } from 'react-redux';
+import { isMasterAccount } from '@/common/utils/customerDomain';
 
 const InquiryList = () => {
     const navigate = useNavigate();
@@ -18,7 +19,7 @@ const InquiryList = () => {
     const auth = useSelector((store) => store.auth);
     const userId = auth?.user?.userId || "";
     const userGroup = auth?.user?.userGroup || "";
-    const isAdmin = userGroup.includes("솔루션") ? 1 : 0;
+    const isAdmin = (userGroup.includes("솔루션") || isMasterAccount(auth)) ? 1 : 0;
 
     const itemsPerPage = 5;
 
