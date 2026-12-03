@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useContext, useCallback, useMemo, forwardRef, useImperativeHandle, useRef, useDeferredValue } from 'react';
-import { ChevronDown, Check, Search, X, Info, RotateCcw, ArrowDown, ArrowUp, Eye, EyeOff, ClipboardList } from 'lucide-react';
+import { ChevronDown, Check, Search, X, Info, RotateCcw, RefreshCw, ArrowDown, ArrowUp, Eye, EyeOff, ClipboardList } from 'lucide-react';
 import { useSelector } from 'react-redux';
 import { Popup } from '@progress/kendo-react-popup';
 import { DropDownList, MultiSelect } from '@progress/kendo-react-dropdowns';
@@ -623,6 +623,65 @@ const MultiSelectHeaderCell = (props) => {
     );
 };
 
+const SyncColumnHeaderCell = ({ title, tooltip, onSync, isSyncing }) => {
+    const [isHovered, setIsHovered] = useState(false);
+    const btnRef = useRef(null);
+
+    return (
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '5px', width: '100%', height: '100%' }}>
+            <span>{title}</span>
+            <button
+                ref={btnRef}
+                type="button"
+                className="dp-sync-header-btn"
+                disabled={isSyncing}
+                onMouseEnter={() => setIsHovered(true)}
+                onMouseLeave={() => setIsHovered(false)}
+                onClick={(e) => {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    setIsHovered(false);
+                    if (!isSyncing && typeof onSync === 'function') {
+                        onSync();
+                    }
+                }}
+            >
+                <RefreshCw
+                    size={12}
+                    strokeWidth={2.4}
+                    color={isHovered || isSyncing ? "var(--srt-primary-600)" : "#64748b"}
+                    className={isSyncing ? "dp-sync-spin" : ""}
+                />
+            </button>
+            {isHovered && btnRef.current && tooltip && (
+                <Popup
+                    anchor={btnRef.current}
+                    show={true}
+                    popupClass="dp-tooltip-clean-popup"
+                    animate={false}
+                >
+                    <div style={{
+                        padding: '8px 12px',
+                        background: '#ffffff',
+                        border: '1px solid #cbd5e1',
+                        borderRadius: '8px',
+                        boxShadow: '0 8px 20px -4px rgba(0, 0, 0, 0.14)',
+                        zIndex: 99999,
+                        pointerEvents: 'none',
+                        marginTop: '6px',
+                        fontSize: '11.5px',
+                        fontWeight: 600,
+                        color: '#1e293b',
+                        whiteSpace: 'nowrap'
+                    }}>
+                        {tooltip}
+                    </div>
+                </Popup>
+            )}
+        </div>
+    );
+};
+
 const SortMultiSelectHeaderCell = (props) => {
     const [isHovered, setIsHovered] = useState(false);
     const anchorRef = useRef(null);
@@ -812,6 +871,47 @@ html body .dp-compact-stub-grid.dp-excel-grid-v2 tbody tr.k-state-hover td,
 html body .dp-compact-stub-grid .dp-mini-dropdown,
 .dp-custom-list-item {
     transition: none !important;
+}
+@keyframes dp-sync-spin {
+    from { transform: rotate(0deg); }
+    to { transform: rotate(360deg); }
+}
+.dp-sync-spin {
+    animation: dp-sync-spin 0.8s linear infinite;
+}
+.dp-sync-header-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 20px;
+    height: 20px;
+    padding: 0;
+    border: 1px solid transparent;
+    border-radius: 4px;
+    background: transparent;
+    cursor: pointer;
+}
+.dp-sync-header-btn:hover:not(:disabled) {
+    background: #e2e8f0;
+    border-color: #cbd5e1;
+}
+.dp-sync-header-btn:disabled {
+    cursor: wait;
+    opacity: 0.7;
+}
+html body .dp-compact-stub-grid .k-grid-table td.dp-var-id-cell {
+    padding: 0 8px !important;
+}
+html body .dp-compact-stub-grid.dp-excel-grid-v2 tbody tr.dp-row-sync-added td:not(.dp-cell-disabled) {
+    background-color: #ecfdf5 !important;
+}
+html body .dp-compact-stub-grid.dp-excel-grid-v2 tbody tr.dp-row-sync-deleted td {
+    background-color: #fef2f2 !important;
+    color: #94a3b8 !important;
+}
+html body .dp-compact-stub-grid.dp-excel-grid-v2 tbody tr.dp-row-sync-deleted td:not([data-field="recoded_var_id"]) {
+    pointer-events: none !important;
+    opacity: 0.6;
 }
 .dp-stub-detail-btn {
     padding: 2px 8px;
@@ -1344,7 +1444,7 @@ const computeStubsHistorySignature = (rows) => {
         let sig = stubRowSigCache.get(r);
         if (!sig) {
             const xStr = Array.isArray(r.x_info) ? r.x_info.join(',') : String(r.x_info ?? '');
-            sig = `${r._row_id}|${r.recoded_var_id}|${r.var_label ?? ''}|${r.is_hidden ? 1 : 0}|${r.sort_mode ?? ''}|${r.var_type ?? ''}|${r.condition ?? ''}|${xStr}|${r.group_preset_name ?? ''}|${r.stat_summary ?? ''}|${r.scale_preset_name ?? ''}|${r.rank_preset_name ?? ''}|i:${getNestedObjUid(r.info)}|ro:${getNestedObjUid(r.rank_outputs)}`;
+            sig = `${r._row_id}|${r.recoded_var_id}|${r.var_label ?? ''}|${r.is_hidden ? 1 : 0}|${r._sync_status ?? ''}|${r.sort_mode ?? ''}|${r.var_type ?? ''}|${r.condition ?? ''}|${xStr}|${r.group_preset_name ?? ''}|${r.stat_summary ?? ''}|${r.scale_preset_name ?? ''}|${r.rank_preset_name ?? ''}|i:${getNestedObjUid(r.info)}|ro:${getNestedObjUid(r.rank_outputs)}`;
             stubRowSigCache.set(r, sig);
         }
         parts[i] = sig;
@@ -2041,15 +2141,17 @@ const VisibilityCell = React.memo(({ dataItem, onUpdate }) => {
     );
 });
 
-const VarIdCell = React.memo(({ displayId, isHidden }) => (
+const VarIdCell = React.memo(({ displayId, isHidden, syncStatus }) => (
     <td
-        title={displayId}
+        data-field="recoded_var_id"
+        className="dp-var-id-cell"
+        title={syncStatus === 'deleted' ? `${displayId} (데이터맵에서 삭제됨 · 저장 시 반영)` : (syncStatus === 'added' ? `${displayId} (데이터맵 신규 추가 · 저장 시 반영)` : displayId)}
         style={{
             padding: '0 8px',
             fontSize: '13px',
             verticalAlign: 'middle',
             textAlign: 'left',
-            color: '#1e293b',
+            color: syncStatus === 'deleted' ? '#dc2626' : '#1e293b',
             userSelect: 'text',
             whiteSpace: 'nowrap',
             overflow: 'hidden',
@@ -2058,7 +2160,53 @@ const VarIdCell = React.memo(({ displayId, isHidden }) => (
             opacity: isHidden ? 0.5 : 1
         }}
     >
-        {displayId || '-'}
+        {syncStatus ? (
+            <div style={{ display: 'flex', alignItems: 'center', gap: '4px', minWidth: 0, overflow: 'hidden' }}>
+                <span style={{
+                    minWidth: 0,
+                    overflow: 'hidden',
+                    textOverflow: 'ellipsis',
+                    whiteSpace: 'nowrap',
+                    paddingRight: '2px',
+                    textDecoration: syncStatus === 'deleted' ? 'line-through' : 'none',
+                    fontSize: '13px'
+                }}>
+                    {displayId || '-'}
+                </span>
+                {syncStatus === 'added' && (
+                    <span style={{
+                        flexShrink: 0,
+                        fontSize: '10px',
+                        fontWeight: 700,
+                        padding: '1px 5px',
+                        borderRadius: '3px',
+                        backgroundColor: '#dcfce7',
+                        color: '#15803d',
+                        border: '1px solid #86efac',
+                        lineHeight: 1.2
+                    }}>
+                        추가
+                    </span>
+                )}
+                {syncStatus === 'deleted' && (
+                    <span style={{
+                        flexShrink: 0,
+                        fontSize: '10px',
+                        fontWeight: 700,
+                        padding: '1px 5px',
+                        borderRadius: '3px',
+                        backgroundColor: '#fee2e2',
+                        color: '#dc2626',
+                        border: '1px solid #fca5a5',
+                        lineHeight: 1.2
+                    }}>
+                        삭제예정
+                    </span>
+                )}
+            </div>
+        ) : (
+            displayId || '-'
+        )}
     </td>
 ));
 
@@ -2118,7 +2266,8 @@ const DpRequestTableStep = forwardRef(({ onUnsavedChange, onRefresh }, ref) => {
     const loadingSpinner = useContext(loadingSpinnerContext);
     const modal = useContext(modalContext);
     const auth = useSelector((store) => store.auth);
-    const { getRecodedOverview, saveRecodedOverview, getTableDetail, getBannerDetail, getBaseVariableList, reapplyPreset } = DpRequestPageApi();
+    const { getRecodedOverview, syncRecodedOverviewMap, saveRecodedOverview, getTableDetail, getBannerDetail, getBaseVariableList, reapplyPreset } = DpRequestPageApi();
+    const [syncingColumn, setSyncingColumn] = useState(null);
 
     // 문항리스트 뷰어 새창 열기
     const handleOpenQuestionsInfo = useCallback(() => {
@@ -3035,7 +3184,10 @@ const DpRequestTableStep = forwardRef(({ onUnsavedChange, onRefresh }, ref) => {
         const presetChangedVarIds = new Set(modifiedPresetIds);
         const resolvedRankOutputsByParent = new Map();
 
-        for (const stub of stubs) {
+        const activeStubs = stubs.filter(s => s._sync_status !== 'deleted');
+        const deletedSyncStubs = stubs.filter(s => s._sync_status === 'deleted');
+
+        for (const stub of activeStubs) {
             // summary 타입은 summary_folders로 분리
             if (stub.var_type === 'summary') {
                 const bannerArr = stub.x_info
@@ -3194,7 +3346,8 @@ const DpRequestTableStep = forwardRef(({ onUnsavedChange, onRefresh }, ref) => {
             const isAnyPresetChanged = !isCustomLike && Boolean(
                 presetChangedVarIds.has(effRecodedId) ||
                 isRankPresetChanged ||
-                isScaleOrGroupOrStatChanged
+                isScaleOrGroupOrStatChanged ||
+                (stub._sync_status === 'added' && (stub.scale_preset_name || stub.rank_preset_name || stub.group_preset_name || stub.stat_summary))
             );
             if (isAnyPresetChanged) {
                 presetChangedVarIds.add(effRecodedId);
@@ -3270,12 +3423,29 @@ const DpRequestTableStep = forwardRef(({ onUnsavedChange, onRefresh }, ref) => {
             };
         }
 
-        // 3. 삭제될 ID 추출 (이젠 삭제 개념이 없고 숨김 처리로 관리하므로 delete_ids는 빈 배열로 전송)
-        const deletedIds = [];
+        // 3. 데이터맵 동기화(변수 새로고침)로 삭제 예정 표시된 스터브 ID를 delete_ids로 수집
+        const deletedIdSet = new Set();
+        deletedSyncStubs.forEach(s => {
+            const rid = String(s.recoded_var_id || '').trim();
+            if (!rid) return;
+            deletedIdSet.add(rid);
+            if (Array.isArray(s.rank_outputs)) {
+                s.rank_outputs.forEach(out => {
+                    const { rankIdStr } = parseRankOutputSpec(out);
+                    if (rankIdStr) deletedIdSet.add(`${rid}_(${rankIdStr})`);
+                });
+            }
+            originalRecodedIds.forEach(origId => {
+                if (origId.startsWith(`${rid}_(`)) {
+                    deletedIdSet.add(origId);
+                }
+            });
+        });
+        const deletedIds = Array.from(deletedIdSet);
 
-        // 숨김 처리된 모든 스터브(원본·문항추가·커스텀·복제 포함)의 식별자를 hidden_stub_base_var_ids로 수집
+        // 숨김 처리된 모든 스터브(원본·문항추가·커스텀·복제 포함, 삭제예정 제외)의 식별자를 hidden_stub_base_var_ids로 수집
         const hiddenStubSet = new Set();
-        stubs.forEach(s => {
+        activeStubs.forEach(s => {
             if (!s.is_hidden) return;
             const rid = String(s.recoded_var_id || '').trim();
             const isCopiedOrCustom = Boolean(
@@ -3291,10 +3461,10 @@ const DpRequestTableStep = forwardRef(({ onUnsavedChange, onRefresh }, ref) => {
         });
         const hiddenStubBaseVarIds = Array.from(hiddenStubSet);
 
-        // 4. 현재 순서 배열 (order_ids)
+        // 4. 현재 순서 배열 (order_ids, 삭제예정 제외)
         // 자식 rank item도 순서에 명시적으로 추가해야 합니다. (이전 프리셋의 잔여 child ID가 포함되지 않도록 확정된 finalRankOutputs 기준 사용)
         const orderIds = [];
-        for (const s of stubs) {
+        for (const s of activeStubs) {
             if (s.recoded_var_id) {
                 const effRecodedId = s.recoded_var_id.trim();
                 orderIds.push(effRecodedId);
@@ -3414,7 +3584,600 @@ const DpRequestTableStep = forwardRef(({ onUnsavedChange, onRefresh }, ref) => {
 
 
 
+    // 데이터맵 기준 실시간 동기화 오버뷰 조회 공통 헬퍼 (POST /dp-request/recoded/overview?syncMap=true)
+    const fetchSyncedMapData = useCallback(async () => {
+        const pageId = sessionStorage.getItem('pageId');
+        const user = auth?.user?.userId;
+        if (!pageId || !user) {
+            modal.showAlert('알림', '사용자 정보나 페이지 정보를 확인할 수 없습니다.');
+            return null;
+        }
+
+        const [syncRes, tableRes] = await Promise.all([
+            syncRecodedOverviewMap.mutateAsync({ user, pageid: pageId, syncMap: true, sync_map: true }),
+            getTableDetail.mutateAsync({ pageid: pageId, user }).catch(() => null)
+        ]);
+        const resultData = syncRes?.data?.resultjson || syncRes?.resultjson || syncRes || {};
+        const tableDetailJson = tableRes?.resultjson || tableRes?.data?.resultjson || {};
+
+        const nextScalePresets = normalizePresetList(resultData.presets?.scale || scalePresets, tableDetailJson.scale_presets || []);
+        const nextRankPresets = normalizePresetList(resultData.presets?.rank || rankPresets, tableDetailJson.rank_presets || []);
+        const nextGroupPresets = normalizePresetList(resultData.presets?.group || groupPresets, tableDetailJson.group_presets || []);
+        const nextStatPresets = normalizePresetList(resultData.presets?.stat || statPresets, []);
+
+        const rawBaseVars = resultData.base_variables ?? tableDetailJson.base_variables ?? {};
+        const baseVarByLower = new Map();
+        const orderedBaseVarIds = [];
+        const nextBaseVarSet = new Set();
+
+        const registerBaseVar = (fallbackKey, bvObj) => {
+            if (!bvObj || typeof bvObj !== 'object') return;
+            const resolvedId = String(bvObj.id ?? bvObj.name ?? fallbackKey ?? '').trim();
+            if (!resolvedId || resolvedId === 'count' || resolvedId === 'first') return;
+            const lower = resolvedId.toLowerCase();
+            if (!baseVarByLower.has(lower)) {
+                baseVarByLower.set(lower, { id: resolvedId, bv: bvObj });
+                orderedBaseVarIds.push(resolvedId);
+            }
+            addBaseVarIdToSet(nextBaseVarSet, resolvedId);
+        };
+
+        if (Array.isArray(rawBaseVars)) {
+            rawBaseVars.forEach(bv => registerBaseVar(bv?.id ?? bv?.name, bv));
+        } else if (rawBaseVars && typeof rawBaseVars === 'object') {
+            Object.entries(rawBaseVars).forEach(([k, bv]) => {
+                if (k === 'count' || k === 'first') return;
+                registerBaseVar(k, bv);
+            });
+        }
+
+        if (nextBaseVarSet.size > 0) {
+            latestBaseVarIdsByPage.set(String(pageId), nextBaseVarSet);
+        }
+
+        const syncVarsMap = resultData.variables || tableDetailJson.recoded_variables || {};
+        setDisplayNameMap(prev => ({
+            ...prev,
+            ...buildDisplayNameMap(rawBaseVars, syncVarsMap)
+        }));
+
+        const syncStubItems = Array.isArray(resultData.stub_grid_items) ? resultData.stub_grid_items : [];
+        const syncStubBySourceLower = new Map();
+        const syncStubByRecodedLower = new Map();
+        const syncParentStubItems = [];
+
+        syncStubItems.forEach(it => {
+            if (!it || typeof it !== 'object') return;
+            const rid = String(it.recoded_var_id || '').trim();
+            const vMeta = rid ? syncVarsMap[rid] : null;
+            if (vMeta && (vMeta.generated_kind === 'rank_child' || vMeta.parent_stub_id)) return;
+            if (/_\([0-9+]+\)$/.test(rid)) return;
+
+            const isCustomRow = Boolean(
+                it._is_custom ||
+                vMeta?.stub_kind === 'custom' ||
+                it.type === 'custom' ||
+                rid.startsWith('custom_') ||
+                rid.includes('_copy_')
+            );
+            let sid = String(it.source_var_id || '').trim();
+            if (!sid && !isCustomRow && rid) {
+                sid = rid.endsWith('_stub') ? rid.replace(/_stub$/, '') : rid;
+            }
+
+            if (rid && !syncStubByRecodedLower.has(rid.toLowerCase())) {
+                syncStubByRecodedLower.set(rid.toLowerCase(), it);
+            }
+            if (sid && !isCustomRow && !syncStubBySourceLower.has(sid.toLowerCase())) {
+                syncStubBySourceLower.set(sid.toLowerCase(), it);
+                syncParentStubItems.push({ ...it, _resolved_source_id: sid });
+            }
+        });
+
+        const rawAutoGroupMap = resultData.auto_group_map || {};
+        const autoGroupLowerMap = new Map();
+        if (rawAutoGroupMap && typeof rawAutoGroupMap === 'object') {
+            Object.entries(rawAutoGroupMap).forEach(([k, val]) => {
+                if (val === undefined || val === null || val === '') return;
+                const presetId = typeof val === 'object'
+                    ? String(val.preset_id ?? val.id ?? val.group_preset_id ?? val.name ?? val.label ?? '').trim()
+                    : String(val).trim();
+                if (presetId) {
+                    autoGroupLowerMap.set(String(k).trim().toLowerCase(), presetId);
+                }
+            });
+        }
+
+        const resolveAutoGroup = (sid, rid) => {
+            if (sid) {
+                const hit = autoGroupLowerMap.get(String(sid).trim().toLowerCase());
+                if (hit) return hit;
+            }
+            if (rid) {
+                const cleanRid = String(rid).trim().toLowerCase();
+                const hitRid = autoGroupLowerMap.get(cleanRid);
+                if (hitRid) return hitRid;
+                if (cleanRid.endsWith('_stub')) {
+                    const hitBase = autoGroupLowerMap.get(cleanRid.replace(/_stub$/, ''));
+                    if (hitBase) return hitBase;
+                }
+            }
+            return '';
+        };
+
+        return {
+            resultData,
+            baseVarByLower,
+            orderedBaseVarIds,
+            syncVarsMap,
+            syncStubBySourceLower,
+            syncStubByRecodedLower,
+            syncParentStubItems,
+            resolveAutoGroup,
+            nextScalePresets,
+            nextRankPresets,
+            nextGroupPresets,
+            nextStatPresets
+        };
+    }, [auth?.user?.userId, getTableDetail, groupPresets, modal, rankPresets, scalePresets, statPresets, syncRecodedOverviewMap]);
+
+    const resolveStubMapBaseId = useCallback((stub, baseVarByLower) => {
+        if (!stub || stub.var_type === 'summary') return null;
+        const rid = String(stub.recoded_var_id || '').trim();
+        if (
+            stub._is_custom ||
+            stub._origin === 'copied' ||
+            stub.var_type === 'custom' ||
+            rid.startsWith('custom_') ||
+            rid.includes('_copy_')
+        ) {
+            return null;
+        }
+        if (stub.source_var_id) {
+            return String(stub.source_var_id).trim();
+        }
+        if (rid.endsWith('_stub')) {
+            const cand = rid.replace(/_stub$/, '');
+            if (cand && (!baseVarByLower || baseVarByLower.size === 0 || baseVarByLower.has(cand.toLowerCase()))) {
+                return cand;
+            }
+        }
+        return null;
+    }, []);
+
+    // 1) 변수 새로고침: 데이터맵의 추가문항 생성 및 삭제될 문항 UI 구분 (저장 시 반영)
+    const handleSyncVariables = useCallback(async () => {
+        setSyncingColumn('var');
+        loadingSpinner.show();
+        let alertMessage = '';
+        try {
+            const syncData = await fetchSyncedMapData();
+            if (!syncData) return;
+
+            const {
+                baseVarByLower,
+                orderedBaseVarIds,
+                syncVarsMap,
+                syncStubBySourceLower,
+                syncParentStubItems,
+                resolveAutoGroup,
+                nextScalePresets,
+                nextRankPresets,
+                nextGroupPresets,
+                nextStatPresets
+            } = syncData;
+
+            if (nextScalePresets.length > 0) setScalePresets(nextScalePresets);
+            if (nextRankPresets.length > 0) {
+                setRankPresets(nextRankPresets);
+                latestRankPresetsCache = nextRankPresets;
+            }
+            if (nextGroupPresets.length > 0) setGroupPresets(nextGroupPresets);
+            if (nextStatPresets.length > 0) setStatPresets(nextStatPresets);
+
+            const currentStubs = stubsRef.current || [];
+            const representedBaseLower = new Set();
+            const representedRecodedLower = new Set();
+            let newlyMarkedDeleted = 0;
+            let totalDeletedPending = 0;
+            let restoredCount = 0;
+
+            const updatedExisting = [];
+            currentStubs.forEach(s => {
+                const rid = String(s.recoded_var_id || '').trim();
+                const baseId = resolveStubMapBaseId(s, baseVarByLower);
+                if (!baseId) {
+                    if (rid) representedRecodedLower.add(rid.toLowerCase());
+                    updatedExisting.push(s);
+                    return;
+                }
+
+                const lowerBase = baseId.toLowerCase();
+                const existsInMap = baseVarByLower.size > 0
+                    ? baseVarByLower.has(lowerBase)
+                    : syncStubBySourceLower.has(lowerBase);
+
+                if (!existsInMap) {
+                    // 이전에 저장되지 않은 임시 추가 행이 다시 맵에서 사라진 경우 즉시 제거
+                    if (s._sync_status === 'added' && s._is_new && !originalRecodedIds.includes(rid)) {
+                        restoredCount++;
+                        return;
+                    }
+                    totalDeletedPending++;
+                    if (s._sync_status !== 'deleted') {
+                        newlyMarkedDeleted++;
+                        updatedExisting.push({ ...s, _sync_status: 'deleted' });
+                    } else {
+                        updatedExisting.push(s);
+                    }
+                } else {
+                    const canonicalBaseId = baseVarByLower.get(lowerBase)?.id || baseId;
+                    representedBaseLower.add(lowerBase);
+                    if (rid) representedRecodedLower.add(rid.toLowerCase());
+                    if (s._sync_status === 'deleted') {
+                        restoredCount++;
+                        updatedExisting.push({ ...s, source_var_id: canonicalBaseId, _sync_status: null });
+                    } else if (!s.source_var_id) {
+                        updatedExisting.push({ ...s, source_var_id: canonicalBaseId });
+                    } else {
+                        updatedExisting.push(s);
+                    }
+                }
+            });
+
+            // 데이터맵 기준 후보 순서 구성 (syncParentStubItems 우선 + base_variables 보충)
+            const candidateOrder = [];
+            const seenCandLower = new Set();
+            syncParentStubItems.forEach(it => {
+                const sid = String(it._resolved_source_id || it.source_var_id || '').trim();
+                if (!sid) return;
+                const lower = sid.toLowerCase();
+                if (baseVarByLower.size > 0 && !baseVarByLower.has(lower)) return;
+                if (!seenCandLower.has(lower)) {
+                    seenCandLower.add(lower);
+                    candidateOrder.push(sid);
+                }
+            });
+            orderedBaseVarIds.forEach(bid => {
+                const lower = bid.toLowerCase();
+                if (lower === 'pid' && !syncStubBySourceLower.has(lower)) return;
+                if (!seenCandLower.has(lower)) {
+                    seenCandLower.add(lower);
+                    candidateOrder.push(bid);
+                }
+            });
+
+            const defaultBannerId = banners[0]?.id || '';
+            let addedCount = 0;
+            const workingList = [...updatedExisting];
+
+            candidateOrder.forEach((candBaseId, candIdx) => {
+                const lowerBase = candBaseId.toLowerCase();
+                const syncItem = syncStubBySourceLower.get(lowerBase);
+                const bvEntry = baseVarByLower.get(lowerBase);
+                const bv = bvEntry?.bv || {};
+                const canonicalBaseId = bvEntry?.id || candBaseId;
+                const candRecodedId = String(syncItem?.recoded_var_id || `${canonicalBaseId}_stub`).trim();
+
+                if (representedBaseLower.has(lowerBase) || representedRecodedLower.has(candRecodedId.toLowerCase())) {
+                    return;
+                }
+
+                const syncVarObj = syncVarsMap[candRecodedId] || {};
+                const vType = syncItem?.type || syncVarObj.type || bv.type || 'single';
+                const autoGrp = resolveAutoGroup(canonicalBaseId, candRecodedId);
+                const rawBanner = Array.isArray(syncItem?.banner) ? (syncItem.banner[0] || '') : (syncItem?.banner || '');
+                const rawStat = syncItem?.stat_preset_id || syncVarObj.stat_preset_id || '';
+                const rawScale = syncItem?.scale_preset_id || syncVarObj.scale_preset_id || '';
+                const rawRank = syncItem?.rank_preset_id || syncVarObj.rank_preset_id || '';
+
+                let newStubRow = {
+                    _row_id: `row_${Date.now()}_${Math.random()}`,
+                    _is_custom: false,
+                    _is_new: true,
+                    _sync_status: 'added',
+                    is_hidden: false,
+                    source_var_id: canonicalBaseId,
+                    recoded_var_id: candRecodedId,
+                    var_label: syncItem?.label || syncItem?.var_label || bv.label || bv.var_label || '',
+                    var_type: vType,
+                    condition: syncItem?.filter_expression || syncItem?.condition || '',
+                    x_info: rawBanner || defaultBannerId,
+                    group_preset_name: canUseGroupPreset(vType) ? (autoGrp || syncItem?.group_preset_id || syncVarObj.group_preset_id || '') : '',
+                    stat_summary: canUseStatPreset(vType) ? (rawStat === 'default_double' ? '' : rawStat) : '',
+                    scale_preset_name: canUseScalePreset(vType) ? (rawScale === 'default_double' ? '' : (rawScale || nextScalePresets[0]?.id || '')) : '',
+                    rank_preset_name: canUseRankPreset(vType) ? (rawRank || nextRankPresets[0]?.id || '') : '',
+                    sort_mode: syncItem?.sort_mode || 'none',
+                    info: (Array.isArray(syncItem?.info) && syncItem.info.length > 0) ? syncItem.info : (Array.isArray(bv.info) ? bv.info : []),
+                    banner: (rawBanner || defaultBannerId) ? [rawBanner || defaultBannerId] : []
+                };
+
+                if (canUseRankPreset(vType) && newStubRow.rank_preset_name) {
+                    newStubRow = syncRowOnPresetUpdate(newStubRow, 'rank_preset_name', newStubRow.rank_preset_name, nextRankPresets);
+                }
+
+                // 직전 데이터맵 문항 바로 뒤에 삽입하여 설문 순서 유지
+                let insertIdx = -1;
+                for (let p = candIdx - 1; p >= 0; p--) {
+                    const prevLower = candidateOrder[p].toLowerCase();
+                    const foundIdx = workingList.findIndex(row => {
+                        const rowBase = resolveStubMapBaseId(row, baseVarByLower);
+                        return rowBase && rowBase.toLowerCase() === prevLower;
+                    });
+                    if (foundIdx !== -1) {
+                        insertIdx = foundIdx + 1;
+                        break;
+                    }
+                }
+                if (insertIdx !== -1) {
+                    workingList.splice(insertIdx, 0, newStubRow);
+                } else {
+                    workingList.push(newStubRow);
+                }
+
+                representedBaseLower.add(lowerBase);
+                representedRecodedLower.add(candRecodedId.toLowerCase());
+                addedCount++;
+            });
+
+            if (addedCount > 0 || newlyMarkedDeleted > 0 || restoredCount > 0) {
+                setStubs(workingList);
+                if (onUnsavedChange) onUnsavedChange(true);
+                const summaryParts = [];
+                if (addedCount > 0) summaryParts.push(`추가 ${addedCount}건`);
+                if (totalDeletedPending > 0) summaryParts.push(`삭제예정 ${totalDeletedPending}건`);
+                if (restoredCount > 0 && addedCount === 0 && totalDeletedPending === 0) summaryParts.push(`복구/정리 ${restoredCount}건`);
+                alertMessage = `변수 동기화 완료 (${summaryParts.join(', ')}) · 저장 시 반영됩니다.`;
+            } else if (totalDeletedPending > 0) {
+                alertMessage = `현재 삭제예정 ${totalDeletedPending}건이 대기 중입니다. (저장 시 반영)`;
+            } else {
+                alertMessage = '데이터맵과 변수 구성이 동일합니다.';
+            }
+        } catch (err) {
+            console.error('handleSyncVariables error:', err);
+            modal.showAlert('오류', err?.response?.data?.message || err?.message || '변수 동기화 중 오류가 발생했습니다.');
+        } finally {
+            setSyncingColumn(null);
+            loadingSpinner.hide();
+        }
+        if (alertMessage) {
+            setTimeout(() => {
+                modal.showAlert('알림', alertMessage);
+            }, 50);
+        }
+    }, [banners, fetchSyncedMapData, loadingSpinner, modal, onUnsavedChange, originalRecodedIds, resolveStubMapBaseId]);
+
+    // 2) 라벨 새로고침: 데이터맵 기준 라벨 일괄 업데이트
+    const handleSyncLabels = useCallback(async () => {
+        setSyncingColumn('label');
+        loadingSpinner.show();
+        let alertMessage = '';
+        try {
+            const syncData = await fetchSyncedMapData();
+            if (!syncData) return;
+
+            const { baseVarByLower, syncStubBySourceLower, syncStubByRecodedLower } = syncData;
+            const currentStubs = stubsRef.current || [];
+            let updatedCount = 0;
+
+            const nextStubs = currentStubs.map(s => {
+                if (s._sync_status === 'deleted') return s;
+                const baseId = resolveStubMapBaseId(s, baseVarByLower);
+                if (!baseId) return s;
+
+                const lowerBase = baseId.toLowerCase();
+                const ridLower = String(s.recoded_var_id || '').trim().toLowerCase();
+                const bv = baseVarByLower.get(lowerBase)?.bv;
+                const syncItem = syncStubBySourceLower.get(lowerBase) || (ridLower ? syncStubByRecodedLower.get(ridLower) : null);
+
+                const mapLabel = bv?.label ?? bv?.var_label ?? syncItem?.label ?? syncItem?.var_label;
+                if (mapLabel !== undefined && mapLabel !== null && String(mapLabel) !== String(s.var_label ?? '')) {
+                    updatedCount++;
+                    return { ...s, var_label: String(mapLabel) };
+                }
+                return s;
+            });
+
+            if (updatedCount > 0) {
+                setStubs(nextStubs);
+                if (onUnsavedChange) onUnsavedChange(true);
+                alertMessage = `라벨 ${updatedCount}건이 데이터맵 기준으로 업데이트되었습니다.`;
+            } else {
+                alertMessage = '데이터맵과 다른 라벨이 없습니다.';
+            }
+        } catch (err) {
+            console.error('handleSyncLabels error:', err);
+            modal.showAlert('오류', err?.response?.data?.message || err?.message || '라벨 동기화 중 오류가 발생했습니다.');
+        } finally {
+            setSyncingColumn(null);
+            loadingSpinner.hide();
+        }
+        if (alertMessage) {
+            setTimeout(() => {
+                modal.showAlert('알림', alertMessage);
+            }, 50);
+        }
+    }, [fetchSyncedMapData, loadingSpinner, modal, onUnsavedChange, resolveStubMapBaseId]);
+
+    // 3) 유형 새로고침: 데이터맵 기준 유형 업데이트 및 유형에 따른 프리셋(auto_group_map 포함) 자동 업데이트
+    const handleSyncTypes = useCallback(async () => {
+        setSyncingColumn('type');
+        loadingSpinner.show();
+        let alertMessage = '';
+        try {
+            const syncData = await fetchSyncedMapData();
+            if (!syncData) return;
+
+            const {
+                baseVarByLower,
+                syncVarsMap,
+                syncStubBySourceLower,
+                syncStubByRecodedLower,
+                resolveAutoGroup,
+                nextScalePresets,
+                nextRankPresets,
+                nextGroupPresets,
+                nextStatPresets
+            } = syncData;
+
+            if (nextScalePresets.length > 0) setScalePresets(nextScalePresets);
+            if (nextRankPresets.length > 0) {
+                setRankPresets(nextRankPresets);
+                latestRankPresetsCache = nextRankPresets;
+            }
+            if (nextGroupPresets.length > 0) setGroupPresets(nextGroupPresets);
+            if (nextStatPresets.length > 0) setStatPresets(nextStatPresets);
+
+            const currentStubs = stubsRef.current || [];
+            let typeChangedCount = 0;
+            let presetChangedCount = 0;
+            const presetModifiedRecodedIds = [];
+
+            const nextStubs = currentStubs.map(s => {
+                if (s._sync_status === 'deleted') return s;
+                const baseId = resolveStubMapBaseId(s, baseVarByLower);
+                if (!baseId) return s;
+
+                const lowerBase = baseId.toLowerCase();
+                const rid = String(s.recoded_var_id || '').trim();
+                const ridLower = rid.toLowerCase();
+                const bv = baseVarByLower.get(lowerBase)?.bv;
+                const syncItem = syncStubBySourceLower.get(lowerBase) || (ridLower ? syncStubByRecodedLower.get(ridLower) : null);
+                const syncVarObj = rid ? (syncVarsMap[rid] || {}) : {};
+
+                const mapType = bv?.type || syncItem?.type || syncVarObj.type || s.var_type;
+                const typeChanged = String(mapType || '').trim().toLowerCase() !== String(s.var_type || '').trim().toLowerCase();
+
+                // 1) 그룹 프리셋 결정 (auto_group_map 최우선, 이후 syncItem.group_preset_id)
+                let targetGroup = '';
+                if (canUseGroupPreset(mapType)) {
+                    const autoGrp = resolveAutoGroup(baseId, rid);
+                    const syncGrp = syncItem?.group_preset_id ?? syncVarObj.group_preset_id ?? '';
+                    if (autoGrp) {
+                        targetGroup = autoGrp;
+                    } else if (syncGrp) {
+                        targetGroup = syncGrp;
+                    } else {
+                        targetGroup = s.group_preset_name || '';
+                    }
+                }
+
+                // 2) 척도 프리셋 결정
+                let targetScale = '';
+                if (canUseScalePreset(mapType)) {
+                    const rawSyncScale = syncItem?.scale_preset_id ?? syncVarObj.scale_preset_id ?? '';
+                    const syncScale = rawSyncScale === 'default_double' ? '' : rawSyncScale;
+                    if (typeChanged) {
+                        targetScale = syncScale || nextScalePresets[0]?.id || '';
+                    } else {
+                        targetScale = s.scale_preset_name || syncScale || nextScalePresets[0]?.id || '';
+                    }
+                }
+
+                // 3) 순위 프리셋 결정
+                let targetRank = '';
+                if (canUseRankPreset(mapType)) {
+                    const syncRank = syncItem?.rank_preset_id ?? syncVarObj.rank_preset_id ?? '';
+                    if (typeChanged) {
+                        targetRank = syncRank || nextRankPresets[0]?.id || '';
+                    } else {
+                        targetRank = s.rank_preset_name || syncRank || nextRankPresets[0]?.id || '';
+                    }
+                }
+
+                // 4) 통계 설정 결정
+                let targetStat = '';
+                if (canUseStatPreset(mapType)) {
+                    const rawSyncStat = syncItem?.stat_preset_id ?? syncVarObj.stat_preset_id ?? '';
+                    const syncStat = rawSyncStat === 'default_double' ? '' : rawSyncStat;
+                    if (typeChanged) {
+                        targetStat = syncStat || '';
+                    } else {
+                        targetStat = s.stat_summary || syncStat || '';
+                    }
+                }
+
+                const groupDiff = String(targetGroup ?? '') !== String(s.group_preset_name ?? '');
+                const scaleDiff = String(targetScale ?? '') !== String(s.scale_preset_name ?? '');
+                const rankDiff = String(targetRank ?? '') !== String(s.rank_preset_name ?? '');
+                const statDiff = String(targetStat ?? '') !== String(s.stat_summary ?? '');
+                const anyPresetDiff = groupDiff || scaleDiff || rankDiff || statDiff;
+
+                if (!typeChanged && !anyPresetDiff) {
+                    return s;
+                }
+
+                if (typeChanged) typeChangedCount++;
+                if (anyPresetDiff) presetChangedCount++;
+
+                let updatedRow = {
+                    ...s,
+                    var_type: mapType
+                };
+
+                if (typeChanged) {
+                    const freshInfo = (Array.isArray(syncItem?.info) && syncItem.info.length > 0)
+                        ? syncItem.info
+                        : (Array.isArray(bv?.info) && bv.info.length > 0 ? bv.info : updatedRow.info);
+                    updatedRow.info = freshInfo;
+                    if (Array.isArray(updatedRow.customized_fields)) {
+                        updatedRow.customized_fields = updatedRow.customized_fields.filter(
+                            f => f !== 'info' && f !== 'rank_outputs' && f !== 'rank_preset_id'
+                        );
+                    }
+                }
+
+                if (groupDiff) updatedRow = syncRowOnPresetUpdate(updatedRow, 'group_preset_name', targetGroup, nextRankPresets);
+                if (scaleDiff) updatedRow = syncRowOnPresetUpdate(updatedRow, 'scale_preset_name', targetScale, nextRankPresets);
+                if (statDiff) updatedRow = syncRowOnPresetUpdate(updatedRow, 'stat_summary', targetStat, nextRankPresets);
+                if (rankDiff || (typeChanged && !canUseRankPreset(mapType))) {
+                    updatedRow = syncRowOnPresetUpdate(updatedRow, 'rank_preset_name', targetRank, nextRankPresets);
+                }
+
+                if (rid && (typeChanged || anyPresetDiff)) {
+                    presetModifiedRecodedIds.push(rid);
+                }
+                return updatedRow;
+            });
+
+            if (typeChangedCount > 0 || presetChangedCount > 0) {
+                if (presetModifiedRecodedIds.length > 0) {
+                    setModifiedPresetIds(prev => {
+                        const next = new Set(prev);
+                        presetModifiedRecodedIds.forEach(id => next.add(id));
+                        return next;
+                    });
+                }
+                setStubs(nextStubs);
+                if (onUnsavedChange) onUnsavedChange(true);
+                const msgParts = [];
+                if (typeChangedCount > 0) msgParts.push(`유형 ${typeChangedCount}건`);
+                if (presetChangedCount > 0) msgParts.push(`프리셋 ${presetChangedCount}건`);
+                alertMessage = `데이터맵 기준으로 ${msgParts.join(', ')} 업데이트되었습니다.`;
+            } else {
+                alertMessage = '데이터맵과 다른 유형 또는 자동 프리셋 변경사항이 없습니다.';
+            }
+        } catch (err) {
+            console.error('handleSyncTypes error:', err);
+            modal.showAlert('오류', err?.response?.data?.message || err?.message || '유형 및 프리셋 동기화 중 오류가 발생했습니다.');
+        } finally {
+            setSyncingColumn(null);
+            loadingSpinner.hide();
+        }
+        if (alertMessage) {
+            setTimeout(() => {
+                modal.showAlert('알림', alertMessage);
+            }, 50);
+        }
+    }, [fetchSyncedMapData, loadingSpinner, modal, onUnsavedChange, resolveStubMapBaseId]);
+
     const handleStubRowRender = useCallback((trElement, trProps) => {
+        if (trProps.dataItem?._sync_status === 'deleted') {
+            return React.cloneElement(trElement, {
+                ...trElement.props,
+                className: `${trElement.props.className || ''} dp-row-sync-deleted`.trim()
+            }, trElement.props.children);
+        }
         if (trProps.dataItem?.is_hidden) {
             return React.cloneElement(trElement, {
                 ...trElement.props,
@@ -3424,6 +4187,12 @@ const DpRequestTableStep = forwardRef(({ onUnsavedChange, onRefresh }, ref) => {
                     backgroundColor: '#f1f5f9',
                     color: '#94a3b8'
                 }
+            }, trElement.props.children);
+        }
+        if (trProps.dataItem?._sync_status === 'added') {
+            return React.cloneElement(trElement, {
+                ...trElement.props,
+                className: `${trElement.props.className || ''} dp-row-sync-added`.trim()
             }, trElement.props.children);
         }
         if (trProps.dataItem?._is_new) {
@@ -3439,8 +4208,35 @@ const DpRequestTableStep = forwardRef(({ onUnsavedChange, onRefresh }, ref) => {
         <VisibilityCell dataItem={p.dataItem} onUpdate={handleCellUpdate} />
     ), [handleCellUpdate]);
 
+    const renderVarIdHeaderCell = useCallback((props) => (
+        <SyncColumnHeaderCell
+            title={props.title}
+            tooltip="변수 새로고침: 데이터맵 기준 추가/삭제 문항 구분 (저장 시 반영)"
+            onSync={handleSyncVariables}
+            isSyncing={syncingColumn === 'var'}
+        />
+    ), [handleSyncVariables, syncingColumn]);
+
+    const renderVarLabelHeaderCell = useCallback((props) => (
+        <SyncColumnHeaderCell
+            title={props.title}
+            tooltip="라벨 새로고침: 데이터맵 기준 라벨 업데이트"
+            onSync={handleSyncLabels}
+            isSyncing={syncingColumn === 'label'}
+        />
+    ), [handleSyncLabels, syncingColumn]);
+
+    const renderVarTypeHeaderCell = useCallback((props) => (
+        <SyncColumnHeaderCell
+            title={props.title}
+            tooltip="유형 새로고침: 데이터맵 기준 유형 및 프리셋 자동 업데이트"
+            onSync={handleSyncTypes}
+            isSyncing={syncingColumn === 'type'}
+        />
+    ), [handleSyncTypes, syncingColumn]);
+
     const renderVarIdCell = useCallback((p) => (
-        <VarIdCell displayId={getStubDisplayId(p.dataItem)} isHidden={p.dataItem.is_hidden} />
+        <VarIdCell displayId={getStubDisplayId(p.dataItem)} isHidden={p.dataItem.is_hidden} syncStatus={p.dataItem._sync_status} />
     ), [getStubDisplayId]);
 
     const renderVarLabelCell = useCallback((p) => (
@@ -3643,10 +4439,12 @@ const DpRequestTableStep = forwardRef(({ onUnsavedChange, onRefresh }, ref) => {
                                     cell={renderVisibilityCell}
                                 />
 
-                                <Column field="recoded_var_id" title="변수" width="115px" headerClassName="k-text-center"
+                                <Column field="recoded_var_id" title="변수" width="130px" headerClassName="k-text-center"
+                                    headerCell={renderVarIdHeaderCell}
                                     cell={renderVarIdCell}
                                 />
                                 <Column field="var_label" title="라벨" width="210px" headerClassName="k-text-center"
+                                    headerCell={renderVarLabelHeaderCell}
                                     cell={renderVarLabelCell}
                                 />
                                 <Column title="상세 설정" width="60px" headerClassName="k-text-center"
@@ -3657,6 +4455,7 @@ const DpRequestTableStep = forwardRef(({ onUnsavedChange, onRefresh }, ref) => {
                                     cell={renderSortModeCell}
                                 />
                                 <Column field="var_type" title="유형" width="100px" headerClassName="k-text-center"
+                                    headerCell={renderVarTypeHeaderCell}
                                     cell={renderVarTypeCell}
                                 />
                                 <Column field="condition" title="조건" width="150px" headerClassName="k-text-center"
