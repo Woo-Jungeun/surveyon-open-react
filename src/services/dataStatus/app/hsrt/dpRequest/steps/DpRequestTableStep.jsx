@@ -2202,27 +2202,27 @@ const DpRequestTableStep = forwardRef(({ onUnsavedChange, onRefresh }, ref) => {
                 const baseListJson = baseListRes?.resultjson || baseListRes?.data?.resultjson;
                 if (Array.isArray(baseListJson)) {
                     baseListJson.forEach(bv => {
-                        if (bv && String(bv.recoded_type ?? '').toLowerCase() !== 'computed') {
+                        if (bv) {
                             addBaseVarIdToSet(nextBaseVarIds, bv.id ?? bv.name);
                         }
                     });
                 } else if (baseListJson && typeof baseListJson === 'object') {
                     Object.entries(baseListJson).forEach(([k, bv]) => {
                         if (k === 'count' || k === 'first') return;
-                        if (String(bv?.recoded_type ?? '').toLowerCase() !== 'computed') {
+                        if (true) {
                             addBaseVarIdToSet(nextBaseVarIds, k);
                             if (bv && typeof bv === 'object' && bv.id) addBaseVarIdToSet(nextBaseVarIds, bv.id);
                         }
                     });
                 } else if (Array.isArray(baseVarsForName)) {
                     baseVarsForName.forEach(bv => {
-                        if (bv && String(bv.recoded_type ?? '').toLowerCase() !== 'computed') {
+                        if (bv) {
                             addBaseVarIdToSet(nextBaseVarIds, bv.id ?? bv.name);
                         }
                     });
                 } else if (baseVarsForName && typeof baseVarsForName === 'object') {
                     Object.entries(baseVarsForName).forEach(([k, bv]) => {
-                        if (String(bv?.recoded_type ?? '').toLowerCase() !== 'computed') {
+                        if (true) {
                             addBaseVarIdToSet(nextBaseVarIds, k);
                             if (bv && typeof bv === 'object' && bv.id) addBaseVarIdToSet(nextBaseVarIds, bv.id);
                         }
@@ -2319,6 +2319,7 @@ const DpRequestTableStep = forwardRef(({ onUnsavedChange, onRefresh }, ref) => {
                 recoded_var_id: v.id,
                 source_var_id: null, // custom stub은 source_var_id를 null 유지
                 _is_custom: true,
+                is_hidden: Boolean(v.is_hidden),
                 label: v.label || '',
                 type: v.type || 'custom',
                 filter_expression: v.condition || null,
@@ -2356,11 +2357,29 @@ const DpRequestTableStep = forwardRef(({ onUnsavedChange, onRefresh }, ref) => {
                     ...item,
                     _row_id: `row_${Date.now()}_${Math.random()}`,
                     _is_custom: item._is_custom || false,
-                    is_hidden: hiddenIds.includes(item.source_var_id || (() => {
-                        let sid = item.source_var_id || item.recoded_var_id;
-                        if (isRankParent && String(sid).endsWith('_stub')) return String(sid).replace(/_stub$/, '');
-                        return sid;
-                    })()),
+                    is_hidden: (() => {
+                        if (item.is_hidden === true || v.is_hidden === true) return true;
+                        const rid = String(item.recoded_var_id || '').trim();
+                        const isCopiedOrCustom = Boolean(
+                            item._is_custom ||
+                            item._origin === 'copied' ||
+                            v.stub_kind === 'custom' ||
+                            parentType === 'custom' ||
+                            rid.startsWith('custom_') ||
+                            rid.includes('_copy_')
+                        );
+                        if (isCopiedOrCustom) {
+                            if (rid && hiddenIds.includes(rid)) return true;
+                            if (!rid.includes('_copy_') && !rid.startsWith('custom_') && rid.endsWith('_stub')) {
+                                const baseFromRid = rid.replace(/_stub$/, '');
+                                if (baseFromRid && hiddenIds.includes(baseFromRid)) return true;
+                            }
+                            return false;
+                        }
+                        let sid = String(item.source_var_id || rid).trim();
+                        if (isRankParent && sid.endsWith('_stub')) sid = sid.replace(/_stub$/, '');
+                        return Boolean((sid && hiddenIds.includes(sid)) || (rid && hiddenIds.includes(rid)));
+                    })(),
                     source_var_id: (() => {
                         const vObj = variablesMap[item.recoded_var_id] || {};
                         if (item._is_custom || vObj.stub_kind === 'custom' || parentType === 'custom' || String(item.recoded_var_id).startsWith('custom_stub_')) return null;
@@ -2747,14 +2766,14 @@ const DpRequestTableStep = forwardRef(({ onUnsavedChange, onRefresh }, ref) => {
                 const nextBase = new Set();
                 if (Array.isArray(baseListJson)) {
                     baseListJson.forEach(bv => {
-                        if (bv && String(bv.recoded_type ?? '').toLowerCase() !== 'computed') {
+                        if (bv) {
                             addBaseVarIdToSet(nextBase, bv.id ?? bv.name);
                         }
                     });
                 } else if (baseListJson && typeof baseListJson === 'object') {
                     Object.entries(baseListJson).forEach(([k, bv]) => {
                         if (k === 'count' || k === 'first') return;
-                        if (String(bv?.recoded_type ?? '').toLowerCase() !== 'computed') {
+                        if (true) {
                             addBaseVarIdToSet(nextBase, k);
                             if (bv && typeof bv === 'object' && bv.id) addBaseVarIdToSet(nextBase, bv.id);
                         }
@@ -2916,7 +2935,8 @@ const DpRequestTableStep = forwardRef(({ onUnsavedChange, onRefresh }, ref) => {
                     stat_preset_id: stub.stat_summary || null,
                     filter_expression: filterExp || null,
                     banner: bannerArr,
-                    sort_mode: stub.sort_mode || 'none'
+                    sort_mode: stub.sort_mode || 'none',
+                    is_hidden: Boolean(stub.is_hidden)
                 });
             }
 
@@ -3006,6 +3026,7 @@ const DpRequestTableStep = forwardRef(({ onUnsavedChange, onRefresh }, ref) => {
                 info: infoArray ? infoArray.filter(opt => !isRankParent || opt.type !== 'rank') : undefined,
                 sort_mode: stub.sort_mode && stub.sort_mode !== 'none' ? stub.sort_mode : null,
                 customized_fields: effectiveCustomizedFields,
+                is_hidden: Boolean(stub.is_hidden),
                 ...(isRankParent && finalRankOutputs !== undefined ? { rank_outputs: finalRankOutputs } : {})
             };
         }
@@ -3013,14 +3034,23 @@ const DpRequestTableStep = forwardRef(({ onUnsavedChange, onRefresh }, ref) => {
         // 3. 삭제될 ID 추출 (이젠 삭제 개념이 없고 숨김 처리로 관리하므로 delete_ids는 빈 배열로 전송)
         const deletedIds = [];
 
-        // 숨김 처리된 스터브들의 source_var_id를 hidden_stub_base_var_ids로 수집 (base_variables에 존재하는 ID만)
-        const hiddenStubBaseVarIds = [];
-        const hasKnownBaseVarsForHidden = Boolean(pageBaseVarSet && pageBaseVarSet.size > 0);
+        // 숨김 처리된 모든 스터브(원본·문항추가·커스텀·복제 포함)의 식별자를 hidden_stub_base_var_ids로 수집
+        const hiddenStubSet = new Set();
         stubs.forEach(s => {
-            if (s.is_hidden && s.source_var_id && (!hasKnownBaseVarsForHidden || hasBaseVarIdInSet(pageBaseVarSet, s.source_var_id))) {
-                hiddenStubBaseVarIds.push(s.source_var_id);
-            }
+            if (!s.is_hidden) return;
+            const rid = String(s.recoded_var_id || '').trim();
+            const isCopiedOrCustom = Boolean(
+                s._is_custom ||
+                s._origin === 'copied' ||
+                s.var_type === 'custom' ||
+                rid.startsWith('custom_') ||
+                rid.includes('_copy_') ||
+                !s.source_var_id
+            );
+            const hiddenKey = isCopiedOrCustom ? rid : String(s.source_var_id || rid).trim();
+            if (hiddenKey) hiddenStubSet.add(hiddenKey);
         });
+        const hiddenStubBaseVarIds = Array.from(hiddenStubSet);
 
         // 4. 현재 순서 배열 (order_ids)
         // 자식 rank item도 순서에 명시적으로 추가해야 합니다. (이전 프리셋의 잔여 child ID가 포함되지 않도록 확정된 finalRankOutputs 기준 사용)
