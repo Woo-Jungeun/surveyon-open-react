@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useContext, useCallback, useMemo, forwardRef, useImperativeHandle, useRef } from 'react';
+import React, { useState, useEffect, useContext, useCallback, useMemo, forwardRef, useImperativeHandle, useRef, useDeferredValue } from 'react';
 import { ChevronDown, Check, Search, X, Info, RotateCcw, ArrowDown, ArrowUp, Eye, EyeOff, ClipboardList } from 'lucide-react';
 import { useSelector } from 'react-redux';
 import { Popup } from '@progress/kendo-react-popup';
@@ -742,12 +742,15 @@ const handleGlobalPointerUpStub = (e) => {
     isDraggingStubGrid = false;
     stubDragStartId = null;
     stubDragHasMoved = false;
+    stubDragCachedCells = null;
+    stubDragCachedRowIds = null;
 };
 const isInsideElement = (target, selector) => {
     return target && typeof target.closest === 'function' ? !!target.closest(selector) : false;
 };
 
 const handleGlobalPointerDownStub = (e) => {
+    if (stubDragSelectedIds.size === 0 && !stubDragStartId) return;
     if (e.target) {
         const isPopup = isInsideElement(e.target, '.k-popup') || isInsideElement(e.target, '.k-list-container') || isInsideElement(e.target, '.k-animation-container') || isInsideElement(e.target, '.dp-dropdown-popup') || isInsideElement(e.target, '.dp-custom-popup');
         if (isPopup) return;
@@ -763,6 +766,7 @@ const handleGlobalPointerDownStub = (e) => {
     }
 };
 
+let isStubScrollCheckScheduled = false;
 const handleGlobalScrollStub = (e) => {
     if (e.target && (
         (e.target.classList && e.target.classList.contains('k-list-scroller')) ||
@@ -772,11 +776,16 @@ const handleGlobalScrollStub = (e) => {
         return;
     }
     closeAllOpenStubDropdowns();
-    const hasOpenKendo = document.querySelector('.k-animation-container-shown, .dp-mini-dropdown-popup.k-popup, .k-popup');
-    if (hasOpenKendo) {
-        document.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true, view: window }));
-        document.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, cancelable: true, view: window }));
-    }
+    if (isStubScrollCheckScheduled) return;
+    isStubScrollCheckScheduled = true;
+    requestAnimationFrame(() => {
+        isStubScrollCheckScheduled = false;
+        const hasOpenKendo = document.querySelector('.k-animation-container-shown, .dp-mini-dropdown-popup.k-popup, .k-popup');
+        if (hasOpenKendo) {
+            document.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true, view: window }));
+            document.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, cancelable: true, view: window }));
+        }
+    });
 };
 
 if (typeof window !== 'undefined') {
@@ -795,6 +804,29 @@ if (typeof window !== 'undefined') {
 }
 
 const STUB_INLINE_STYLE = `
+html body .dp-compact-stub-grid.dp-excel-grid-v2 tbody tr,
+html body .dp-compact-stub-grid.dp-excel-grid-v2 tbody tr td,
+html body .dp-compact-stub-grid.dp-excel-grid-v2 tbody tr:hover td,
+html body .dp-compact-stub-grid.dp-excel-grid-v2 tbody tr.k-hover td,
+html body .dp-compact-stub-grid.dp-excel-grid-v2 tbody tr.k-state-hover td,
+html body .dp-compact-stub-grid .dp-mini-dropdown,
+.dp-custom-list-item {
+    transition: none !important;
+}
+.dp-stub-detail-btn {
+    padding: 2px 8px;
+    border: 1px solid var(--srt-primary-500);
+    background: #ffffff;
+    color: var(--srt-primary-500);
+    border-radius: 3px;
+    font-size: 11px;
+    cursor: pointer;
+    font-weight: 500;
+    white-space: nowrap;
+}
+.dp-stub-detail-btn:hover {
+    background: var(--srt-primary-50);
+}
 .stub-cell-selected {
     background-color: var(--srt-secondary-100) !important;
 }
@@ -937,6 +969,18 @@ const preventCtrlEvent = (e) => {
     }
 };
 
+let stubDragCachedCells = null;
+let stubDragCachedRowIds = null;
+let stubDragCachedField = null;
+
+const refreshStubDragCellCache = (field) => {
+    const cells = Array.from(document.querySelectorAll(`td[data-field="${field}"]`));
+    stubDragCachedCells = cells;
+    stubDragCachedRowIds = cells.map(c => c.getAttribute('data-row-id'));
+    stubDragCachedField = field;
+    return cells;
+};
+
 // 마우스를 클릭했을 때 (Capture 단계에서 수신)
 const handleStubPointerDownCapture = (e, rowId, field) => {
     // 1. [포탈 버블링 방어] 
@@ -961,12 +1005,13 @@ const handleStubPointerDownCapture = (e, rowId, field) => {
     stubDragLastEnteredField = field;
     stubDragHasMoved = false;
 
-    const cells = Array.from(document.querySelectorAll(`td[data-field="${field}"]`));
+    const cells = refreshStubDragCellCache(field);
 
-    // Shift + 클릭 범위 선택
+    // Shift + 클릭 범위 선택 (가상 스크롤 영역 밖 행까지 포함하도록 전체 순서 배열 우선 참조)
     if (e.shiftKey && stubDragLastClickedId) {
-        const startIdx = cells.findIndex(c => c.getAttribute('data-row-id') === String(stubDragLastClickedId));
-        const currentIdx = cells.findIndex(c => c.getAttribute('data-row-id') === idStr);
+        const orderedIds = latestFilteredRowIdsCache.length > 0 ? latestFilteredRowIdsCache : stubDragCachedRowIds;
+        const startIdx = orderedIds.indexOf(String(stubDragLastClickedId));
+        const currentIdx = orderedIds.indexOf(idStr);
         if (startIdx !== -1 && currentIdx !== -1) {
             const min = Math.min(startIdx, currentIdx);
             const max = Math.max(startIdx, currentIdx);
@@ -977,13 +1022,15 @@ const handleStubPointerDownCapture = (e, rowId, field) => {
             }
 
             for (let i = min; i <= max; i++) {
-                const targetCell = cells[i];
-                if (targetCell) {
-                    targetCell.classList.add('stub-cell-selected');
-                    const rId = targetCell.getAttribute('data-row-id');
-                    if (rId) stubDragSelectedIds.add(rId);
-                }
+                const rId = orderedIds[i];
+                if (rId) stubDragSelectedIds.add(rId);
             }
+            cells.forEach(cellEl => {
+                const rId = cellEl.getAttribute('data-row-id');
+                if (rId && stubDragSelectedIds.has(rId)) {
+                    cellEl.classList.add('stub-cell-selected');
+                }
+            });
             stubDragBaseSelectedIds = new Set(stubDragSelectedIds);
             return;
         }
@@ -1016,40 +1063,42 @@ const handleStubPointerDownCapture = (e, rowId, field) => {
 // 마우스가 눌린 상태로 다른 셀을 훑고 지나갈 때 (드래그 다중 범위 선택)
 const handleStubPointerEnter = (e, rowId, field) => {
     if (isDraggingStubGrid && stubDragStartId && e.currentTarget) {
-        if (String(rowId) !== stubDragStartId) {
+        const idStr = String(rowId);
+        if (idStr !== stubDragStartId) {
             stubDragHasMoved = true; // 최초 클릭 지점을 벗어났음을 기록 (= 단순 클릭이 아님)
         }
-        stubDragLastEnteredId = String(rowId);
+        if (stubDragLastEnteredId === idStr && stubDragLastEnteredField === field) {
+            return;
+        }
+        stubDragLastEnteredId = idStr;
         stubDragLastEnteredField = field;
 
-        // 1. 현재 컬럼(Field) 전체 셀을 찾아서 시작점과 현재 위치(끝점)의 인덱스를 파악
-        const cells = Array.from(document.querySelectorAll(`td[data-field="${field}"]`));
-        const startIndex = cells.findIndex(c => c.getAttribute('data-row-id') === String(stubDragStartId));
-        const currentIndex = cells.findIndex(c => c.getAttribute('data-row-id') === String(rowId));
+        let cells = (stubDragCachedCells && stubDragCachedField === field) ? stubDragCachedCells : refreshStubDragCellCache(field);
+        let rowIds = stubDragCachedRowIds || [];
+        let startIndex = rowIds.indexOf(String(stubDragStartId));
+        let currentIndex = rowIds.indexOf(idStr);
+        if (startIndex === -1 || currentIndex === -1) {
+            cells = refreshStubDragCellCache(field);
+            rowIds = stubDragCachedRowIds || [];
+            startIndex = rowIds.indexOf(String(stubDragStartId));
+            currentIndex = rowIds.indexOf(idStr);
+        }
 
         if (startIndex !== -1 && currentIndex !== -1) {
             const min = Math.min(startIndex, currentIndex);
             const max = Math.max(startIndex, currentIndex);
 
-            // 2. 범위를 벗어난 셀들의 시각적 효과 제거 (이전 베이스 스냅샷 제외)
-            document.querySelectorAll(`td[data-field="${field}"]`).forEach(el => {
-                const idStr = el.getAttribute('data-row-id');
-                if (!stubDragBaseSelectedIds.has(idStr)) {
-                    el.classList.remove('stub-cell-selected');
-                }
-            });
-
-            // 3. Set 데이터 롤백 및 동기화
             stubDragSelectedIds.clear();
             stubDragBaseSelectedIds.forEach(id => stubDragSelectedIds.add(id));
 
-            // 4. 새로운 드래그 범위 내 셀들에 시각적 효과 및 Set 추가
-            for (let i = min; i <= max; i++) {
-                const targetCell = cells[i];
-                if (targetCell) {
-                    targetCell.classList.add('stub-cell-selected');
-                    const rowIdStr = targetCell.getAttribute('data-row-id');
-                    stubDragSelectedIds.add(rowIdStr);
+            for (let i = 0; i < cells.length; i++) {
+                const el = cells[i];
+                const rId = rowIds[i];
+                if (i >= min && i <= max) {
+                    el.classList.add('stub-cell-selected');
+                    if (rId) stubDragSelectedIds.add(rId);
+                } else if (!stubDragBaseSelectedIds.has(rId)) {
+                    el.classList.remove('stub-cell-selected');
                 }
             }
         }
@@ -1267,7 +1316,41 @@ const DISABLED_CELL_STYLE = {
 
 // HMR 시 훅 개수 변경 없이 최신 프리셋 및 페이지별 base_variables 목록을 참조하기 위한 캐시
 let latestRankPresetsCache = [];
+let latestFilteredRowIdsCache = [];
 const latestBaseVarIdsByPage = new Map();
+
+// Undo/Redo 히스토리 직렬화 시 수천 개 하위 info 전체 JSON.stringify 병목 제거용 WeakMap 시그니처 캐시
+const stubRowSigCache = new WeakMap();
+const nestedObjUidCache = new WeakMap();
+let nextNestedObjUid = 1;
+const getNestedObjUid = (obj) => {
+    if (!obj || typeof obj !== 'object') return String(obj ?? '');
+    let uid = nestedObjUidCache.get(obj);
+    if (!uid) {
+        uid = nextNestedObjUid++;
+        nestedObjUidCache.set(obj, uid);
+    }
+    return uid;
+};
+const computeStubsHistorySignature = (rows) => {
+    if (!Array.isArray(rows) || rows.length === 0) return '';
+    const parts = new Array(rows.length);
+    for (let i = 0; i < rows.length; i++) {
+        const r = rows[i];
+        if (!r || typeof r !== 'object') {
+            parts[i] = '';
+            continue;
+        }
+        let sig = stubRowSigCache.get(r);
+        if (!sig) {
+            const xStr = Array.isArray(r.x_info) ? r.x_info.join(',') : String(r.x_info ?? '');
+            sig = `${r._row_id}|${r.recoded_var_id}|${r.var_label ?? ''}|${r.is_hidden ? 1 : 0}|${r.sort_mode ?? ''}|${r.var_type ?? ''}|${r.condition ?? ''}|${xStr}|${r.group_preset_name ?? ''}|${r.stat_summary ?? ''}|${r.scale_preset_name ?? ''}|${r.rank_preset_name ?? ''}|i:${getNestedObjUid(r.info)}|ro:${getNestedObjUid(r.rank_outputs)}`;
+            stubRowSigCache.set(r, sig);
+        }
+        parts[i] = sig;
+    }
+    return parts.join('\n');
+};
 
 const addBaseVarIdToSet = (set, rawId) => {
     if (!rawId) return;
@@ -1526,8 +1609,40 @@ const syncRowOnPresetUpdate = (row, field, value, rankPresetsList) => {
     return updated;
 };
 
+const SELECTABLE_PRESET_FIELDS = new Set(['x_info', 'group_preset_name', 'scale_preset_name', 'rank_preset_name']);
+
+const buildPresetMeta = (presets) => {
+    const options = [{ text: "미설정", id: "" }];
+    const exactMap = new Map([["", options[0]], ["미설정", options[0]]]);
+    const trimmedMap = new Map();
+    const compactMap = new Map();
+
+    if (presets && Array.isArray(presets)) {
+        presets.forEach(p => {
+            const text = String(typeof p === 'object' ? (p.label ?? p.name ?? p.preset_name ?? p.id ?? p.preset_id ?? 'Unknown') : p);
+            const id = String(typeof p === 'object' ? (p.id ?? p.preset_id ?? p.key ?? p.code ?? p.value ?? text) : p);
+            const opt = { text, id };
+            options.push(opt);
+
+            if (!exactMap.has(id)) exactMap.set(id, opt);
+            if (!exactMap.has(text)) exactMap.set(text, opt);
+
+            const idTrim = id.trim();
+            const textTrim = text.trim();
+            if (idTrim && !trimmedMap.has(idTrim)) trimmedMap.set(idTrim, opt);
+            if (textTrim && !trimmedMap.has(textTrim)) trimmedMap.set(textTrim, opt);
+
+            const idComp = idTrim.replace(/\s+/g, '');
+            const textComp = textTrim.replace(/\s+/g, '');
+            if (idComp && !compactMap.has(idComp)) compactMap.set(idComp, opt);
+            if (textComp && !compactMap.has(textComp)) compactMap.set(textComp, opt);
+        });
+    }
+    return { options, exactMap, trimmedMap, compactMap };
+};
+
 // --- 공통 컴포넌트: 프리셋 드롭다운 셀 ---
-const PresetDropdownCell = React.memo(({ field, dataItem, presets, onChange }) => {
+const PresetDropdownCell = React.memo(({ field, dataItem, presetMeta, presets, onChange }) => {
     const [show, setShow] = useState(false);
     const anchor = useRef(null);
     const val = dataItem[field];
@@ -1577,32 +1692,22 @@ const PresetDropdownCell = React.memo(({ field, dataItem, presets, onChange }) =
         };
     }, [show, handleClose]);
 
-    const options = useMemo(() => {
-        const list = [{ text: "미설정", id: "" }];
-        if (presets && Array.isArray(presets)) {
-            presets.forEach(p => {
-                const text = typeof p === 'object' ? (p.label ?? p.name ?? p.preset_name ?? p.id ?? p.preset_id ?? 'Unknown') : p;
-                const id = typeof p === 'object' ? (p.id ?? p.preset_id ?? p.key ?? p.code ?? p.value ?? text) : p;
-                list.push({ text: String(text), id: String(id) });
-            });
-        }
-        return list;
-    }, [presets]);
+    const fallbackMeta = useMemo(() => (presetMeta ? null : buildPresetMeta(presets)), [presetMeta, presets]);
+    const meta = presetMeta || fallbackMeta;
+    const options = meta.options;
 
     const valStr = String(val ?? '');
-    const valTrimmed = valStr.trim();
-    const valCompact = valTrimmed.replace(/\s+/g, '');
-    const selectedItem =
-        options.find(o => o.id === valStr || o.text === valStr) ||
-        (valTrimmed
-            ? (options.find(o => o.id.trim() === valTrimmed || o.text.trim() === valTrimmed) ||
-                options.find(o => o.id && (o.id.replace(/\s+/g, '') === valCompact || o.text.replace(/\s+/g, '') === valCompact)))
-            : null) ||
-        options[0];
+    let selectedItem = meta.exactMap.get(valStr);
+    if (!selectedItem && valStr) {
+        const valTrimmed = valStr.trim();
+        if (valTrimmed) {
+            selectedItem = meta.trimmedMap.get(valTrimmed) || meta.compactMap.get(valTrimmed.replace(/\s+/g, ''));
+        }
+    }
+    if (!selectedItem) selectedItem = options[0];
     const displayText = selectedItem && selectedItem.id ? selectedItem.text : '';
 
-    const SELECTABLE_FIELDS = ['x_info', 'group_preset_name', 'scale_preset_name', 'rank_preset_name'];
-    const isSelectable = SELECTABLE_FIELDS.includes(field);
+    const isSelectable = SELECTABLE_PRESET_FIELDS.has(field);
 
     return (
         <td
@@ -1767,7 +1872,8 @@ const TextEditCell = React.memo(({ dataItem, field, onUpdate, align = 'left', pl
             style={{
                 padding: '0 8px', fontSize: '13px', verticalAlign: 'middle', cursor: 'text', textAlign: align,
                 color: (displayValue || localVal) ? '#1e293b' : '#94a3b8', userSelect: 'none',
-                whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', maxWidth: '1px'
+                whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', maxWidth: '1px',
+                opacity: field === 'var_label' && dataItem.is_hidden ? 0.5 : 1
             }}
         >
             {displayValue || localVal || (placeholder ? <span style={{ fontSize: '11px', opacity: 0.7 }}>{placeholder}</span> : '-')}
@@ -1899,6 +2005,114 @@ const TypeEditCell = React.memo(({ dataItem, onUpdate }) => {
     );
 });
 
+const VisibilityCell = React.memo(({ dataItem, onUpdate }) => {
+    const isHidden = dataItem.is_hidden;
+    const handleToggleVisibility = (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        onUpdate(dataItem, 'is_hidden', !isHidden);
+    };
+    return (
+        <td
+            data-field="is_hidden"
+            data-row-id={dataItem._row_id}
+            onPointerDownCapture={e => handleStubPointerDownCapture(e, dataItem._row_id, 'is_hidden')}
+            onPointerEnter={e => handleStubPointerEnter(e, dataItem._row_id, 'is_hidden')}
+            onMouseDownCapture={preventCtrlEvent}
+            onClickCapture={preventCtrlEvent}
+            onMouseDown={e => e.stopPropagation()}
+            draggable={true}
+            onDragStart={e => { e.stopPropagation(); e.preventDefault(); }}
+            className={getStubDragClasses(dataItem._row_id, 'is_hidden')}
+            onClick={handleToggleVisibility}
+            style={{
+                textAlign: 'center',
+                verticalAlign: 'middle',
+                cursor: 'pointer',
+                userSelect: 'none',
+                padding: '1px 4px'
+            }}
+            title={isHidden ? "숨김 해제" : "숨김 처리"}
+        >
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', width: '100%', height: '24px', color: isHidden ? '#94a3b8' : 'var(--srt-primary-500)' }}>
+                {isHidden ? <EyeOff size={16} /> : <Eye size={16} />}
+            </div>
+        </td>
+    );
+});
+
+const VarIdCell = React.memo(({ displayId, isHidden }) => (
+    <td
+        title={displayId}
+        style={{
+            padding: '0 8px',
+            fontSize: '13px',
+            verticalAlign: 'middle',
+            textAlign: 'left',
+            color: '#1e293b',
+            userSelect: 'text',
+            whiteSpace: 'nowrap',
+            overflow: 'hidden',
+            textOverflow: 'ellipsis',
+            maxWidth: '1px',
+            opacity: isHidden ? 0.5 : 1
+        }}
+    >
+        {displayId || '-'}
+    </td>
+));
+
+const DetailBtnCell = React.memo(({ dataItem, onOpenModal }) => (
+    <td style={{ textAlign: 'center', verticalAlign: 'middle', padding: '0 4px' }}>
+        <button
+            type="button"
+            className="dp-stub-detail-btn"
+            onClick={() => onOpenModal(dataItem)}
+        >
+            설정
+        </button>
+    </td>
+));
+
+const SortModeCell = React.memo(({ dataItem, onUpdate }) => {
+    const sortMode = dataItem.sort_mode || 'none';
+    const isDesc = sortMode === 'n_desc';
+
+    const handleToggleSort = (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        const nextSort = isDesc ? 'none' : 'n_desc';
+        onUpdate(dataItem, 'sort_mode', nextSort);
+    };
+
+    return (
+        <td
+            data-field="sort_mode"
+            data-row-id={dataItem._row_id}
+            onPointerDownCapture={e => handleStubPointerDownCapture(e, dataItem._row_id, 'sort_mode')}
+            onPointerEnter={e => handleStubPointerEnter(e, dataItem._row_id, 'sort_mode')}
+            onMouseDownCapture={preventCtrlEvent}
+            onClickCapture={preventCtrlEvent}
+            onMouseDown={e => e.stopPropagation()}
+            draggable={true}
+            onDragStart={e => { e.stopPropagation(); e.preventDefault(); }}
+            className={getStubDragClasses(dataItem._row_id, 'sort_mode')}
+            onClick={handleToggleSort}
+            style={{
+                textAlign: 'center',
+                verticalAlign: 'middle',
+                cursor: 'pointer',
+                userSelect: 'none',
+                padding: '1px 4px'
+            }}
+        >
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', height: '24px' }}>
+                {isDesc ? <ArrowDown size={15} color="var(--srt-primary-600)" strokeWidth={3} /> : <ArrowUp size={15} color="#94a3b8" strokeWidth={2} />}
+            </div>
+        </td>
+    );
+});
+
 // --- 메인 컴포넌트 ---
 const DpRequestTableStep = forwardRef(({ onUnsavedChange, onRefresh }, ref) => {
     const loadingSpinner = useContext(loadingSpinnerContext);
@@ -1987,53 +2201,71 @@ const DpRequestTableStep = forwardRef(({ onUnsavedChange, onRefresh }, ref) => {
         latestRankPresetsCache = rankPresets;
     }
 
-    const [selectedStubForModal, setSelectedStubForModal] = useState(null);
+    const bannerPresetMeta = useMemo(() => buildPresetMeta(banners), [banners]);
+    const groupPresetMeta = useMemo(() => buildPresetMeta(groupPresets), [groupPresets]);
+    const scalePresetMeta = useMemo(() => buildPresetMeta(scalePresets), [scalePresets]);
+    const rankPresetMeta = useMemo(() => buildPresetMeta(rankPresets), [rankPresets]);
 
-    const history = useUpdateHistory('dp-table');
+    const [selectedStubForModal, setSelectedStubForModal] = useState(null);
+    const handleOpenDetailModal = useCallback((item) => {
+        setSelectedStubForModal(item);
+    }, []);
+
+    const history = useUpdateHistory('dp-table', { signature: computeStubsHistorySignature });
     const isHistoryAction = useRef(false);
+    const stubsRef = useRef(stubs);
+    stubsRef.current = stubs;
+
+    const tableStepContextValue = useMemo(() => ({
+        get stubs() {
+            return stubsRef.current;
+        },
+        setStubs,
+        onUnsavedChange
+    }), [onUnsavedChange]);
 
     const [toast, setToast] = useState({ show: false, message: '' });
     const [isBulkEditModalOpen, setIsBulkEditModalOpen] = useState(false);
 
-    const handleSortAllAsc = () => {
+    const filteredStubsRef = useRef([]);
+
+    const handleSortAllAsc = useCallback(() => {
         modal.showConfirm('알림', '전체 항목을 오름차순(기본)으로 일괄 정렬하시겠습니까?', {
             btns: [
                 { title: '취소', click: () => { } },
                 {
                     title: '확인', click: () => {
-                        const nextStubs = filteredStubs.map(stub => ({
-                            ...stub,
-                            sort_mode: 'none'
-                        }));
-                        setStubs(prev => prev.map(p => {
-                            const found = nextStubs.find(n => n._row_id === p._row_id);
-                            return found ? found : p;
-                        }));
+                        const targetIds = new Set(filteredStubsRef.current.map(s => s._row_id));
+                        setStubs(prev => prev.map(p => (
+                            targetIds.has(p._row_id) && p.sort_mode !== 'none'
+                                ? { ...p, sort_mode: 'none' }
+                                : p
+                        )));
+                        if (onUnsavedChange) onUnsavedChange(true);
                     }
                 }
             ]
         });
-    };
+    }, [modal, onUnsavedChange]);
 
-    const handleSortAllDesc = () => {
+    const handleSortAllDesc = useCallback(() => {
         modal.showConfirm('알림', '전체 항목을 내림차순으로 일괄 정렬하시겠습니까?', {
             btns: [
                 { title: '취소', click: () => { } },
                 {
                     title: '확인', click: () => {
-                        const nextStubs = filteredStubs.map(stub => ({
-                            ...stub,
-                            sort_mode: 'n_desc'
-                        }));
-                        setStubs(prev => prev.map(p => {
-                            const found = nextStubs.find(n => n._row_id === p._row_id);
-                            return found ? found : p;
-                        }));
+                        const targetIds = new Set(filteredStubsRef.current.map(s => s._row_id));
+                        setStubs(prev => prev.map(p => (
+                            targetIds.has(p._row_id) && p.sort_mode !== 'n_desc'
+                                ? { ...p, sort_mode: 'n_desc' }
+                                : p
+                        )));
+                        if (onUnsavedChange) onUnsavedChange(true);
                     }
                 }
             ]
         });
-    };
+    }, [modal, onUnsavedChange]);
 
     const handleCopyGrid = async () => {
         try {
@@ -2170,7 +2402,12 @@ const DpRequestTableStep = forwardRef(({ onUnsavedChange, onRefresh }, ref) => {
         try {
             loadingSpinner.show();
             const payload = { user: user, pageid: pageId };
-            const response = await getRecodedOverview.mutateAsync(payload);
+            const [response, bannerRes, tableRes, baseListRes] = await Promise.all([
+                getRecodedOverview.mutateAsync(payload),
+                getBannerDetail.mutateAsync({ pageid: pageId, user }).catch((e) => { console.error('Failed to fetch banner detail', e); return null; }),
+                getTableDetail.mutateAsync({ pageid: pageId, user }).catch((e) => { console.error('Failed to fetch table detail', e); return null; }),
+                getBaseVariableList.mutateAsync({ pageid: pageId, user }).catch(() => null)
+            ]);
             const resultData = response?.data?.resultjson || response?.resultjson || response || {};
 
             let scalePresetList = normalizePresetList(resultData.presets?.scale || []);
@@ -2180,12 +2417,7 @@ const DpRequestTableStep = forwardRef(({ onUnsavedChange, onRefresh }, ref) => {
 
             let formattedBanners = [];
             try {
-                // banner/detail은 banner_ids만 내려줌 → table/detail에서 label·프리셋 조합 보충 + 실제 base_variables 목록 동기화
-                const [bannerRes, tableRes, baseListRes] = await Promise.all([
-                    getBannerDetail.mutateAsync({ pageid: pageId, user }),
-                    getTableDetail.mutateAsync({ pageid: pageId, user }),
-                    getBaseVariableList.mutateAsync({ pageid: pageId, user }).catch(() => null)
-                ]);
+                if (!bannerRes || !tableRes) throw new Error('Supplementary detail missing');
                 const tableDetailJson = tableRes?.resultjson || tableRes?.data?.resultjson || {};
                 scalePresetList = normalizePresetList(resultData.presets?.scale || [], tableDetailJson.scale_presets || []);
                 rankPresetList = normalizePresetList(resultData.presets?.rank || [], tableDetailJson.rank_presets || []);
@@ -2503,11 +2735,18 @@ const DpRequestTableStep = forwardRef(({ onUnsavedChange, onRefresh }, ref) => {
         if (searchTerm) setSearchPinnedIds(prev => new Set(prev).add(rowId));
     };
 
+    const deferredSearchTerm = useDeferredValue(searchTerm);
+
     const filteredStubs = useMemo(() => {
-        if (!searchTerm) return stubs;
-        const q = searchTerm.toLowerCase();
+        if (!deferredSearchTerm) return stubs;
+        const q = deferredSearchTerm.toLowerCase();
         return stubs.filter(s => searchPinnedIds.has(s._row_id) || s.recoded_var_id?.toLowerCase().includes(q) || s.var_label?.toLowerCase().includes(q) || String(getStubDisplayId(s)).toLowerCase().includes(q));
-    }, [stubs, searchTerm, searchPinnedIds, getStubDisplayId]);
+    }, [stubs, deferredSearchTerm, searchPinnedIds, getStubDisplayId]);
+
+    filteredStubsRef.current = filteredStubs;
+    useMemo(() => {
+        latestFilteredRowIdsCache = filteredStubs.map(s => String(s._row_id));
+    }, [filteredStubs]);
 
     const scrollPosToRestore = useRef(null);
     // 스크롤 유지는 KendoGridV2 내부(virtual 모드)에서 처리합니다.
@@ -3175,6 +3414,91 @@ const DpRequestTableStep = forwardRef(({ onUnsavedChange, onRefresh }, ref) => {
 
 
 
+    const handleStubRowRender = useCallback((trElement, trProps) => {
+        if (trProps.dataItem?.is_hidden) {
+            return React.cloneElement(trElement, {
+                ...trElement.props,
+                className: `${trElement.props.className || ''} dp-row-hidden`.trim(),
+                style: {
+                    ...trElement.props.style,
+                    backgroundColor: '#f1f5f9',
+                    color: '#94a3b8'
+                }
+            }, trElement.props.children);
+        }
+        if (trProps.dataItem?._is_new) {
+            return React.cloneElement(trElement, {
+                ...trElement.props,
+                className: `${trElement.props.className || ''} dp-row-new`.trim()
+            }, trElement.props.children);
+        }
+        return trElement;
+    }, []);
+
+    const renderVisibilityCell = useCallback((p) => (
+        <VisibilityCell dataItem={p.dataItem} onUpdate={handleCellUpdate} />
+    ), [handleCellUpdate]);
+
+    const renderVarIdCell = useCallback((p) => (
+        <VarIdCell displayId={getStubDisplayId(p.dataItem)} isHidden={p.dataItem.is_hidden} />
+    ), [getStubDisplayId]);
+
+    const renderVarLabelCell = useCallback((p) => (
+        <TextEditCell dataItem={p.dataItem} field="var_label" onUpdate={handleCellUpdate} />
+    ), [handleCellUpdate]);
+
+    const renderDetailBtnCell = useCallback((p) => (
+        <DetailBtnCell dataItem={p.dataItem} onOpenModal={handleOpenDetailModal} />
+    ), [handleOpenDetailModal]);
+
+    const renderSortHeaderCell = useCallback((props) => (
+        <SortMultiSelectHeaderCell {...props} handleSortAllAsc={handleSortAllAsc} handleSortAllDesc={handleSortAllDesc} />
+    ), [handleSortAllAsc, handleSortAllDesc]);
+
+    const renderSortModeCell = useCallback((p) => (
+        <SortModeCell dataItem={p.dataItem} onUpdate={handleCellUpdate} />
+    ), [handleCellUpdate]);
+
+    const renderVarTypeCell = useCallback((p) => (
+        <TypeEditCell dataItem={p.dataItem} onUpdate={handleCellUpdate} />
+    ), [handleCellUpdate]);
+
+    const renderConditionCell = useCallback((p) => (
+        <TextEditCell dataItem={p.dataItem} field="condition" onUpdate={handleCellUpdate} />
+    ), [handleCellUpdate]);
+
+    const renderBannerCell = useCallback((p) => (
+        <PresetDropdownCell field="x_info" dataItem={p.dataItem} presetMeta={bannerPresetMeta} onChange={handleCellUpdate} />
+    ), [bannerPresetMeta, handleCellUpdate]);
+
+    const renderGroupPresetCell = useCallback((p) => {
+        if (!canUseGroupPreset(p.dataItem.var_type)) {
+            return <td className="dp-cell-disabled" style={DISABLED_CELL_STYLE}>-</td>;
+        }
+        return <PresetDropdownCell field="group_preset_name" dataItem={p.dataItem} presetMeta={groupPresetMeta} onChange={handleCellUpdate} />;
+    }, [groupPresetMeta, handleCellUpdate]);
+
+    const renderStatPresetCell = useCallback((p) => {
+        if (!canUseStatPreset(p.dataItem.var_type)) {
+            return <td className="dp-cell-disabled" style={DISABLED_CELL_STYLE}>-</td>;
+        }
+        return <StatSettingCell dataItem={p.dataItem} selectedValues={p.dataItem.stat_summary} onUpdate={handleCellUpdate} />;
+    }, [handleCellUpdate]);
+
+    const renderScalePresetCell = useCallback((p) => {
+        if (!canUseScalePreset(p.dataItem.var_type)) {
+            return <td className="dp-cell-disabled" style={DISABLED_CELL_STYLE}>-</td>;
+        }
+        return <PresetDropdownCell field="scale_preset_name" dataItem={p.dataItem} presetMeta={scalePresetMeta} onChange={handleCellUpdate} />;
+    }, [scalePresetMeta, handleCellUpdate]);
+
+    const renderRankPresetCell = useCallback((p) => {
+        if (!canUseRankPreset(p.dataItem.var_type)) {
+            return <td className="dp-cell-disabled" style={DISABLED_CELL_STYLE}>-</td>;
+        }
+        return <PresetDropdownCell field="rank_preset_name" dataItem={p.dataItem} presetMeta={rankPresetMeta} onChange={handleCellUpdate} />;
+    }, [rankPresetMeta, handleCellUpdate]);
+
     if (typeof window !== 'undefined') {
         window.__dpTableStepActions = {
             save: async () => await handleSave()
@@ -3182,7 +3506,7 @@ const DpRequestTableStep = forwardRef(({ onUnsavedChange, onRefresh }, ref) => {
     }
 
     return (
-        <TableStepContext.Provider value={{ stubs, setStubs, onUnsavedChange }}>
+        <TableStepContext.Provider value={tableStepContextValue}>
             <div style={{ display: 'flex', flexDirection: 'column', height: '100%', minHeight: 0 }}>
                 <div style={{ flex: 1, border: '1px solid #cbd5e1', borderRadius: '6px', background: '#fff', display: 'flex', flexDirection: 'column', overflow: 'hidden', minHeight: 0 }}>
                     <div style={{ padding: '8px 16px', background: '#f8fafc', borderBottom: '1px solid #e2e8f0', fontSize: '13px', flexShrink: 0, display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
@@ -3299,6 +3623,7 @@ const DpRequestTableStep = forwardRef(({ onUnsavedChange, onRefresh }, ref) => {
                                 ref={gridRef}
                                 className="dp-compact-stub-grid"
                                 data={filteredStubs}
+                                virtualTake={100}
                                 rowHeight={24}
                                 onDataChange={handleDataChange}
                                 style={{ height: '100%', width: '100%' }}
@@ -3311,206 +3636,53 @@ const DpRequestTableStep = forwardRef(({ onUnsavedChange, onRefresh }, ref) => {
                                 deletePos="start"
                                 onAdd={handleRowAdd}
                                 onCopy={handleRowCopy}
-                                rowRender={(trElement, trProps) => {
-                                    if (trProps.dataItem?.is_hidden) {
-                                        return React.cloneElement(trElement, {
-                                            ...trElement.props,
-                                            className: `${trElement.props.className || ''} dp-row-hidden`.trim(),
-                                            style: {
-                                                ...trElement.props.style,
-                                                backgroundColor: '#f1f5f9',
-                                                color: '#94a3b8'
-                                            }
-                                        }, trElement.props.children);
-                                    }
-                                    if (trProps.dataItem?._is_new) {
-                                        return React.cloneElement(trElement, {
-                                            ...trElement.props,
-                                            className: `${trElement.props.className || ''} dp-row-new`.trim()
-                                        }, trElement.props.children);
-                                    }
-                                    return trElement;
-                                }}
+                                rowRender={handleStubRowRender}
                             >
                                 <Column title="표출" width="50px" headerClassName="k-text-center"
                                     headerCell={MultiSelectHeaderCell}
-                                    cell={(p) => {
-                                        const isHidden = p.dataItem.is_hidden;
-
-                                        const handleToggleVisibility = (e) => {
-                                            e.preventDefault();
-                                            e.stopPropagation();
-                                            handleCellUpdate(p.dataItem, 'is_hidden', !isHidden);
-                                        };
-
-                                        return (
-                                            <td
-                                                data-field="is_hidden"
-                                                data-row-id={p.dataItem._row_id}
-                                                onPointerDownCapture={e => handleStubPointerDownCapture(e, p.dataItem._row_id, 'is_hidden')}
-                                                onPointerEnter={e => handleStubPointerEnter(e, p.dataItem._row_id, 'is_hidden')}
-                                                onMouseDownCapture={preventCtrlEvent}
-                                                onClickCapture={preventCtrlEvent}
-                                                onMouseDown={e => e.stopPropagation()}
-                                                draggable={true}
-                                                onDragStart={e => { e.stopPropagation(); e.preventDefault(); }}
-                                                className={getStubDragClasses(p.dataItem._row_id, 'is_hidden')}
-                                                onClick={handleToggleVisibility}
-                                                style={{
-                                                    textAlign: 'center',
-                                                    verticalAlign: 'middle',
-                                                    cursor: 'pointer',
-                                                    userSelect: 'none',
-                                                    padding: '1px 4px'
-                                                }}
-                                                title={isHidden ? "숨김 해제" : "숨김 처리"}
-                                            >
-                                                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', width: '100%', height: '24px', color: isHidden ? '#94a3b8' : 'var(--srt-primary-500)' }}>
-                                                    {isHidden ? <EyeOff size={16} /> : <Eye size={16} />}
-                                                </div>
-                                            </td>
-                                        );
-                                    }}
+                                    cell={renderVisibilityCell}
                                 />
 
                                 <Column field="recoded_var_id" title="변수" width="115px" headerClassName="k-text-center"
-                                    cell={(p) => (
-                                        <td
-                                            title={getStubDisplayId(p.dataItem)}
-                                            style={{
-                                                padding: '0 8px',
-                                                fontSize: '13px',
-                                                verticalAlign: 'middle',
-                                                textAlign: 'left',
-                                                color: '#1e293b',
-                                                userSelect: 'text',
-                                                whiteSpace: 'nowrap',
-                                                overflow: 'hidden',
-                                                textOverflow: 'ellipsis',
-                                                maxWidth: '1px',
-                                                opacity: p.dataItem.is_hidden ? 0.5 : 1
-                                            }}
-                                        >
-                                            {getStubDisplayId(p.dataItem) || '-'}
-                                        </td>
-                                    )}
+                                    cell={renderVarIdCell}
                                 />
                                 <Column field="var_label" title="라벨" width="210px" headerClassName="k-text-center"
-                                    cell={(p) => <TextEditCell dataItem={p.dataItem} field="var_label" onUpdate={handleCellUpdate} style={{ opacity: p.dataItem.is_hidden ? 0.5 : 1 }} />}
+                                    cell={renderVarLabelCell}
                                 />
                                 <Column title="상세 설정" width="60px" headerClassName="k-text-center"
-                                    cell={(p) => (
-                                        <td style={{ textAlign: 'center', verticalAlign: 'middle', padding: '0 4px' }}>
-                                            <button
-                                                type="button"
-                                                onClick={() => setSelectedStubForModal(p.dataItem)}
-                                                style={{
-                                                    padding: '2px 8px',
-                                                    border: '1px solid var(--srt-primary-500)',
-                                                    background: '#ffffff',
-                                                    color: 'var(--srt-primary-500)',
-                                                    borderRadius: '3px',
-                                                    fontSize: '11px',
-                                                    cursor: 'pointer',
-                                                    fontWeight: 500,
-                                                    whiteSpace: 'nowrap'
-                                                }}
-                                                onMouseEnter={(e) => e.currentTarget.style.background = 'var(--srt-primary-50)'}
-                                                onMouseLeave={(e) => e.currentTarget.style.background = '#ffffff'}
-                                            >
-                                                설정
-                                            </button>
-                                        </td>
-                                    )}
+                                    cell={renderDetailBtnCell}
                                 />
                                 <Column field="sort_mode" title="정렬" width="65px" headerClassName="k-text-center"
-                                    headerCell={(props) => <SortMultiSelectHeaderCell {...props} handleSortAllAsc={handleSortAllAsc} handleSortAllDesc={handleSortAllDesc} />}
-                                    cell={(p) => {
-                                        const sortMode = p.dataItem.sort_mode || 'none';
-                                        const isDesc = sortMode === 'n_desc';
-
-                                        const handleToggleSort = (e) => {
-                                            e.preventDefault();
-                                            e.stopPropagation();
-                                            const nextSort = isDesc ? 'none' : 'n_desc';
-                                            handleCellUpdate(p.dataItem, 'sort_mode', nextSort);
-                                        };
-
-                                        return (
-                                            <td
-                                                data-field="sort_mode"
-                                                data-row-id={p.dataItem._row_id}
-                                                onPointerDownCapture={e => handleStubPointerDownCapture(e, p.dataItem._row_id, 'sort_mode')}
-                                                onPointerEnter={e => handleStubPointerEnter(e, p.dataItem._row_id, 'sort_mode')}
-                                                onMouseDownCapture={preventCtrlEvent}
-                                                onClickCapture={preventCtrlEvent}
-                                                onMouseDown={e => e.stopPropagation()}
-                                                draggable={true}
-                                                onDragStart={e => { e.stopPropagation(); e.preventDefault(); }}
-                                                className={getStubDragClasses(p.dataItem._row_id, 'sort_mode')}
-                                                onClick={handleToggleSort}
-                                                style={{
-                                                    textAlign: 'center',
-                                                    verticalAlign: 'middle',
-                                                    cursor: 'pointer',
-                                                    userSelect: 'none',
-                                                    padding: '1px 4px'
-                                                }}
-                                            >
-                                                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', height: '24px' }}>
-                                                    {isDesc ? <ArrowDown size={15} color="var(--srt-primary-600)" strokeWidth={3} /> : <ArrowUp size={15} color="#94a3b8" strokeWidth={2} />}
-                                                </div>
-                                            </td>
-                                        );
-                                    }}
+                                    headerCell={renderSortHeaderCell}
+                                    cell={renderSortModeCell}
                                 />
                                 <Column field="var_type" title="유형" width="100px" headerClassName="k-text-center"
-                                    cell={(p) => <TypeEditCell dataItem={p.dataItem} onUpdate={handleCellUpdate} />}
+                                    cell={renderVarTypeCell}
                                 />
                                 <Column field="condition" title="조건" width="150px" headerClassName="k-text-center"
                                     headerCell={ConditionHeaderCell}
-                                    cell={(p) => <TextEditCell dataItem={p.dataItem} field="condition" onUpdate={handleCellUpdate} />}
+                                    cell={renderConditionCell}
                                 />
                                 <Column field="x_info" title="배너" width="125px" headerClassName="k-text-center"
                                     headerCell={MultiSelectHeaderCell}
-                                    cell={(p) => <PresetDropdownCell field="x_info" dataItem={p.dataItem} presets={banners} onChange={handleCellUpdate} />}
+                                    cell={renderBannerCell}
                                 />
 
                                 <Column field="group_preset_name" title="그룹" width="125px" headerClassName="k-text-center"
                                     headerCell={MultiSelectHeaderCell}
-                                    cell={(p) => {
-                                        if (!canUseGroupPreset(p.dataItem.var_type)) {
-                                            return <td className="dp-cell-disabled" style={DISABLED_CELL_STYLE}>-</td>;
-                                        }
-                                        return <PresetDropdownCell field="group_preset_name" dataItem={p.dataItem} presets={groupPresets} onChange={handleCellUpdate} />;
-                                    }}
+                                    cell={renderGroupPresetCell}
                                 />
                                 <Column field="stat_summary" title="통계 설정" width="125px" headerClassName="k-text-center"
                                     headerCell={MultiSelectHeaderCell}
-                                    cell={(p) => {
-                                        if (!canUseStatPreset(p.dataItem.var_type)) {
-                                            return <td className="dp-cell-disabled" style={DISABLED_CELL_STYLE}>-</td>;
-                                        }
-                                        return <StatSettingCell dataItem={p.dataItem} selectedValues={p.dataItem.stat_summary} onUpdate={handleCellUpdate} />;
-                                    }}
+                                    cell={renderStatPresetCell}
                                 />
                                 <Column field="scale_preset_name" title="척도" width="125px" headerClassName="k-text-center"
                                     headerCell={MultiSelectHeaderCell}
-                                    cell={(p) => {
-                                        if (!canUseScalePreset(p.dataItem.var_type)) {
-                                            return <td className="dp-cell-disabled" style={DISABLED_CELL_STYLE}>-</td>;
-                                        }
-                                        return <PresetDropdownCell field="scale_preset_name" dataItem={p.dataItem} presets={scalePresets} onChange={handleCellUpdate} />;
-                                    }}
+                                    cell={renderScalePresetCell}
                                 />
                                 <Column field="rank_preset_name" title="순위" width="125px" headerClassName="k-text-center"
                                     headerCell={MultiSelectHeaderCell}
-                                    cell={(p) => {
-                                        if (!canUseRankPreset(p.dataItem.var_type)) {
-                                            return <td className="dp-cell-disabled" style={DISABLED_CELL_STYLE}>-</td>;
-                                        }
-                                        return <PresetDropdownCell field="rank_preset_name" dataItem={p.dataItem} presets={rankPresets} onChange={handleCellUpdate} />;
-                                    }}
+                                    cell={renderRankPresetCell}
                                 />
                             </KendoGridV2>
                         </div>

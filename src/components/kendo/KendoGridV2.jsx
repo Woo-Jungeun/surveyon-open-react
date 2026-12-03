@@ -30,6 +30,7 @@ const KendoGridV2 = React.forwardRef((props, ref) => {
         onAdd,
         onCopy,
         onDelete,
+        virtualTake,
         ...rest
     } = props;
 
@@ -64,10 +65,10 @@ const KendoGridV2 = React.forwardRef((props, ref) => {
 
     const processedChildren = React.Children.map(children, (child, idx) => {
         if (!React.isValidElement(child)) return child;
-        
+
         const field = child.props.field || child.props.title || `custom-col-${idx}`;
         const key = field;
-        
+
         const additionalProps = { field };
         if (colWidths[key] !== undefined) {
             additionalProps.width = colWidths[key];
@@ -109,7 +110,20 @@ const KendoGridV2 = React.forwardRef((props, ref) => {
     // --- 가상 스크롤 (Virtual Scrolling) 자체 지원 ---
     const isVirtual = rest.scrollable === 'virtual';
     const [skip, setSkip] = useState(0);
-    const [take, setTake] = useState(200);
+    const [take, setTake] = useState(() => Number(virtualTake) || 200);
+
+    const dataIndexMap = React.useMemo(() => {
+        const map = new Map();
+        data.forEach((item, idx) => {
+            if (!map.has(item)) map.set(item, idx);
+        });
+        return map;
+    }, [data]);
+
+    const resolveItemIndex = (item, fallbackIdx) => {
+        const mapped = dataIndexMap.get(item);
+        return mapped !== undefined ? mapped : fallbackIdx;
+    };
 
     const handlePageChange = (event) => {
         setSkip(event.page.skip);
@@ -229,7 +243,7 @@ const KendoGridV2 = React.forwardRef((props, ref) => {
     // --- 내부 Row 렌더러 (드래그앤드롭 및 외부 rowRender 조합) ---
     const internalRowRender = (trElement, trProps) => {
         let currentElement = trElement;
-        
+
         // 1. 외부에서 rowRender를 전달한 경우 먼저 적용
         if (rest.rowRender) {
             currentElement = rest.rowRender(currentElement, trProps);
@@ -238,8 +252,7 @@ const KendoGridV2 = React.forwardRef((props, ref) => {
         // 2. 드래그앤드롭 기능이 꺼져있으면 그대로 반환
         if (!reorderable) return currentElement;
 
-        const realIndex = data.indexOf(trProps.dataItem);
-        const index = realIndex !== -1 ? realIndex : trProps.dataIndex;
+        const index = resolveItemIndex(trProps.dataItem, trProps.dataIndex);
         const extendedProps = {
             ...currentElement.props,
             draggable: true,
@@ -439,31 +452,31 @@ const KendoGridV2 = React.forwardRef((props, ref) => {
                         headerClassName="k-text-center"
                         cell={(cellProps) => {
                             const isOnlyAdd = addable && !copyable;
-                            const itemIndex = data.indexOf(cellProps.dataItem) !== -1 ? data.indexOf(cellProps.dataItem) : cellProps.dataIndex;
+                            const itemIndex = resolveItemIndex(cellProps.dataItem, cellProps.dataIndex);
                             return (
-                                <td 
+                                <td
                                     onClick={isOnlyAdd ? (e) => { e.preventDefault(); e.stopPropagation(); handleAdd(itemIndex); } : undefined}
-                                    style={{ 
-                                        textAlign: 'center', 
-                                        padding: '0 4px', 
+                                    style={{
+                                        textAlign: 'center',
+                                        padding: '0 4px',
                                         verticalAlign: 'middle',
                                         cursor: isOnlyAdd ? 'pointer' : 'default'
                                     }}
                                 >
                                     <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '6px', height: '24px', width: '100%' }}>
                                         {addable && (
-                                            <button 
-                                                type="button" 
-                                                title="빈 행 추가" 
-                                                className="dp-grid-add-row-btn" 
-                                                onClick={!isOnlyAdd ? (e) => { e.preventDefault(); e.stopPropagation(); handleAdd(itemIndex); } : undefined} 
-                                                style={{ 
-                                                    display: 'flex', 
-                                                    alignItems: 'center', 
-                                                    justifyContent: 'center', 
-                                                    width: '20px', 
-                                                    padding: 0, 
-                                                    border: 'none', 
+                                            <button
+                                                type="button"
+                                                title="빈 행 추가"
+                                                className="dp-grid-add-row-btn"
+                                                onClick={!isOnlyAdd ? (e) => { e.preventDefault(); e.stopPropagation(); handleAdd(itemIndex); } : undefined}
+                                                style={{
+                                                    display: 'flex',
+                                                    alignItems: 'center',
+                                                    justifyContent: 'center',
+                                                    width: '20px',
+                                                    padding: 0,
+                                                    border: 'none',
                                                     background: 'transparent',
                                                     pointerEvents: isOnlyAdd ? 'none' : 'auto'
                                                 }}
@@ -494,7 +507,7 @@ const KendoGridV2 = React.forwardRef((props, ref) => {
                         width="50px"
                         resizable={false}
                         cell={(cellProps) => {
-                            const itemIndex = data.indexOf(cellProps.dataItem) !== -1 ? data.indexOf(cellProps.dataItem) : cellProps.dataIndex;
+                            const itemIndex = resolveItemIndex(cellProps.dataItem, cellProps.dataIndex);
                             return (
                                 <td style={{ textAlign: 'center', padding: '0 4px', verticalAlign: 'middle' }}>
                                     <button
@@ -527,7 +540,7 @@ const KendoGridV2 = React.forwardRef((props, ref) => {
                         width="45px"
                         resizable={false}
                         cell={(cellProps) => {
-                            const itemIndex = data.indexOf(cellProps.dataItem) !== -1 ? data.indexOf(cellProps.dataItem) : cellProps.dataIndex;
+                            const itemIndex = resolveItemIndex(cellProps.dataItem, cellProps.dataIndex);
                             return (
                                 <td style={{ textAlign: 'center', color: '#64748b', fontWeight: 600, padding: '0 4px', verticalAlign: 'middle' }}>
                                     {itemIndex + 1}
@@ -548,7 +561,7 @@ const KendoGridV2 = React.forwardRef((props, ref) => {
                         width="50px"
                         resizable={false}
                         cell={(cellProps) => {
-                            const itemIndex = data.indexOf(cellProps.dataItem) !== -1 ? data.indexOf(cellProps.dataItem) : cellProps.dataIndex;
+                            const itemIndex = resolveItemIndex(cellProps.dataItem, cellProps.dataIndex);
                             return (
                                 <td style={{ textAlign: 'center', padding: '0 4px', verticalAlign: 'middle' }}>
                                     <button
