@@ -122,6 +122,11 @@ export function DpRequestPageApi() {
         async (data) => await api.post(data, "/dp-request/recoded/overview?syncMap=true", "API_BASE_URL_DATASTATUS")
     );
 
+    /** DP 의뢰서 - 데이터맵 기준 라벨 및 자동 그룹 프리셋 동기화 */
+    const syncRecodedLabels = useMutation(
+        async (data) => await api.post(data, "/dp-request/recoded/sync-labels", "API_BASE_URL_DATASTATUS")
+    );
+
     /** DP 의뢰서 - Recoded Plain 목록 조회 */
     const getRecodedPlain = useMutation(
         async (data) => await api.post(data, "/variables/recoded/plain", "API_BASE_URL_DATASTATUS")
@@ -409,6 +414,7 @@ export function DpRequestPageApi() {
         saveSummaryDetail,
         getRecodedOverview,
         syncRecodedOverviewMap,
+        syncRecodedLabels,
         saveRecodedOverview,
         saveRecodedSet,
         deleteRecodedSet,

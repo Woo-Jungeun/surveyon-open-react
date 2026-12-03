@@ -2266,7 +2266,7 @@ const DpRequestTableStep = forwardRef(({ onUnsavedChange, onRefresh }, ref) => {
     const loadingSpinner = useContext(loadingSpinnerContext);
     const modal = useContext(modalContext);
     const auth = useSelector((store) => store.auth);
-    const { getRecodedOverview, syncRecodedOverviewMap, saveRecodedOverview, getTableDetail, getBannerDetail, getBaseVariableList, reapplyPreset } = DpRequestPageApi();
+    const { getRecodedOverview, syncRecodedOverviewMap, syncRecodedLabels, saveRecodedOverview, getTableDetail, getBannerDetail, getBaseVariableList, reapplyPreset } = DpRequestPageApi();
     const [syncingColumn, setSyncingColumn] = useState(null);
 
     // 문항리스트 뷰어 새창 열기
@@ -3947,18 +3947,106 @@ const DpRequestTableStep = forwardRef(({ onUnsavedChange, onRefresh }, ref) => {
         }
     }, [banners, fetchSyncedMapData, loadingSpinner, modal, onUnsavedChange, originalRecodedIds, resolveStubMapBaseId]);
 
-    // 2) 라벨 새로고침: 데이터맵 기준 라벨 일괄 업데이트
+    // 2) 라벨 새로고침: POST /dp-request/recoded/sync-labels 기반 라벨 및 그룹 프리셋 동기화
     const handleSyncLabels = useCallback(async () => {
+        const pageId = sessionStorage.getItem('pageId');
+        const user = auth?.user?.userId;
+        if (!pageId || !user) {
+            modal.showAlert('알림', '사용자 정보나 페이지 정보를 확인할 수 없습니다.');
+            return;
+        }
+
         setSyncingColumn('label');
         loadingSpinner.show();
         let alertMessage = '';
         try {
-            const syncData = await fetchSyncedMapData();
-            if (!syncData) return;
+            const syncRes = await syncRecodedLabels.mutateAsync({ pageid: pageId, user });
+            if (syncRes?.success !== undefined && String(syncRes.success) !== '777' && syncRes?.status !== 'success') {
+                modal.showAlert('오류', syncRes?.message || syncRes?.Message || '라벨 동기화에 실패했습니다.');
+                return;
+            }
 
-            const { baseVarByLower, syncStubBySourceLower, syncStubByRecodedLower } = syncData;
+            const resultData = syncRes?.data?.resultjson || syncRes?.resultjson || syncRes?.data || syncRes || {};
+            const rawBaseVars = resultData.base_variables || {};
+            const baseVarByLower = new Map();
+            const nextBaseVarSet = new Set();
+
+            const registerBaseVar = (fallbackKey, bvObj) => {
+                if (!bvObj || typeof bvObj !== 'object') return;
+                const resolvedId = String(bvObj.id ?? bvObj.name ?? fallbackKey ?? '').trim();
+                if (!resolvedId || resolvedId === 'count' || resolvedId === 'first') return;
+                const lower = resolvedId.toLowerCase();
+                if (!baseVarByLower.has(lower)) {
+                    baseVarByLower.set(lower, { id: resolvedId, bv: bvObj });
+                }
+                addBaseVarIdToSet(nextBaseVarSet, resolvedId);
+            };
+
+            if (Array.isArray(rawBaseVars)) {
+                rawBaseVars.forEach(bv => registerBaseVar(bv?.id ?? bv?.name, bv));
+            } else if (rawBaseVars && typeof rawBaseVars === 'object') {
+                Object.entries(rawBaseVars).forEach(([k, bv]) => {
+                    if (k === 'count' || k === 'first') return;
+                    registerBaseVar(k, bv);
+                });
+            }
+
+            if (nextBaseVarSet.size > 0) {
+                latestBaseVarIdsByPage.set(String(pageId), nextBaseVarSet);
+            }
+
+            setDisplayNameMap(prev => ({
+                ...prev,
+                ...buildDisplayNameMap(rawBaseVars, {})
+            }));
+
+            // 서버 응답의 group_presets 그대로 반영
+            const presetsChanged = Boolean(resultData.presets_changed);
+            let validGroupPresetIdSet = null;
+
+            if (Array.isArray(resultData.group_presets)) {
+                const nextGroupPresets = normalizePresetList(resultData.group_presets);
+                setGroupPresets(nextGroupPresets);
+                validGroupPresetIdSet = new Set(nextGroupPresets.map(p => String(p.id)));
+            }
+
+            // 서버 응답의 auto_group_map 그대로 매핑
+            const rawAutoGroupMap = resultData.auto_group_map || {};
+            const autoGroupLowerMap = new Map();
+            if (rawAutoGroupMap && typeof rawAutoGroupMap === 'object') {
+                Object.entries(rawAutoGroupMap).forEach(([k, val]) => {
+                    if (val === undefined || val === null || val === '') return;
+                    const presetId = typeof val === 'object'
+                        ? String(val.preset_id ?? val.id ?? val.group_preset_id ?? val.name ?? val.label ?? '').trim()
+                        : String(val).trim();
+                    if (presetId) {
+                        autoGroupLowerMap.set(String(k).trim().toLowerCase(), presetId);
+                    }
+                });
+            }
+
+            const resolveMappedGroup = (sid, rid) => {
+                if (sid) {
+                    const hit = autoGroupLowerMap.get(String(sid).trim().toLowerCase());
+                    if (hit) return hit;
+                }
+                if (rid) {
+                    const cleanRid = String(rid).trim().toLowerCase();
+                    const hitRid = autoGroupLowerMap.get(cleanRid);
+                    if (hitRid) return hitRid;
+                    if (cleanRid.endsWith('_stub')) {
+                        const hitBase = autoGroupLowerMap.get(cleanRid.replace(/_stub$/, ''));
+                        if (hitBase) return hitBase;
+                    }
+                }
+                return '';
+            };
+
             const currentStubs = stubsRef.current || [];
-            let updatedCount = 0;
+            let labelUpdatedCount = 0;
+            let optionUpdatedCount = 0;
+            let groupUpdatedCount = 0;
+            const presetReapplyIds = [];
 
             const nextStubs = currentStubs.map(s => {
                 if (s._sync_status === 'deleted') return s;
@@ -3966,22 +4054,257 @@ const DpRequestTableStep = forwardRef(({ onUnsavedChange, onRefresh }, ref) => {
                 if (!baseId) return s;
 
                 const lowerBase = baseId.toLowerCase();
-                const ridLower = String(s.recoded_var_id || '').trim().toLowerCase();
+                const rid = String(s.recoded_var_id || '').trim();
                 const bv = baseVarByLower.get(lowerBase)?.bv;
-                const syncItem = syncStubBySourceLower.get(lowerBase) || (ridLower ? syncStubByRecodedLower.get(ridLower) : null);
 
-                const mapLabel = bv?.label ?? bv?.var_label ?? syncItem?.label ?? syncItem?.var_label;
-                if (mapLabel !== undefined && mapLabel !== null && String(mapLabel) !== String(s.var_label ?? '')) {
-                    updatedCount++;
-                    return { ...s, var_label: String(mapLabel) };
+                // 1) 문항 라벨 비교
+                const mapLabel = bv?.label ?? bv?.var_label;
+                const isVarLabelDiff = mapLabel !== undefined && mapLabel !== null && String(mapLabel) !== String(s.var_label ?? '');
+
+                // 2) 그룹 프리셋(auto_group_map) 매핑 비교
+                const currentGroup = String(s.group_preset_name || '').trim();
+                let targetGroup = currentGroup;
+                let groupPresetContentChanged = false;
+
+                if (canUseGroupPreset(s.var_type)) {
+                    const mappedGrp = resolveMappedGroup(baseId, rid);
+                    if (mappedGrp) {
+                        targetGroup = mappedGrp;
+                        if (currentGroup === mappedGrp && presetsChanged) {
+                            groupPresetContentChanged = true;
+                        }
+                    } else if (currentGroup && validGroupPresetIdSet && !validGroupPresetIdSet.has(currentGroup)) {
+                        targetGroup = '';
+                    }
                 }
-                return s;
+                const isGroupDiff = targetGroup !== currentGroup;
+
+                // 3) 보기 라벨 및 보기 항목(info) 데이터맵 기준 동기화
+                const bvOptMap = new Map();
+                const bvOrderedOpts = [];
+                if (Array.isArray(bv?.info)) {
+                    bv.info.forEach(cat => {
+                        if (!cat || typeof cat !== 'object') return;
+                        const rawVal = cat.value ?? cat.code ?? cat.val;
+                        const rawLbl = cat.label ?? cat.name ?? cat.text;
+                        if (rawVal !== undefined && rawVal !== null && String(rawVal).trim() !== '' && rawLbl !== undefined && rawLbl !== null) {
+                            const valKey = String(rawVal).trim();
+                            if (!bvOptMap.has(valKey)) {
+                                bvOptMap.set(valKey, String(rawLbl));
+                                bvOrderedOpts.push({ valKey, rawVal, rawLabel: String(rawLbl) });
+                            }
+                        }
+                    });
+                }
+
+                let isOptionDiff = false;
+                let nextInfo = s.info;
+                const lowerType = String(s.var_type || '').toLowerCase();
+                const isOpenType = lowerType === 'open(문자)' || lowerType === 'open(숫자)' || lowerType === 'double' || lowerType === 'open-num' || lowerType === 'open-text';
+
+                if (bvOrderedOpts.length > 0 && !isOpenType) {
+                    const currentInfo = Array.isArray(s.info) ? s.info : [];
+                    const isStandardOptionRow = (opt) => {
+                        if (!opt || typeof opt !== 'object') return false;
+                        const isBase = opt.type === 'base' || opt.row_role === 'base';
+                        const isStat = ["mean", "median", "mode", "min", "max", "var", "std", "sum", "variance", "rse"].includes(opt.type) || opt.row_role === 'stat';
+                        if (isBase || isStat || opt.type === 'rank' || opt.group_id || opt.row_role === 'group') return false;
+                        return opt.value !== undefined && opt.value !== null && String(opt.value).trim() !== '';
+                    };
+
+                    const existingOptByVal = new Map();
+                    let templateOpt = null;
+                    let existingOptionCount = 0;
+                    const hasGroupRows = currentInfo.some(opt => opt && (opt.group_id || opt.row_role === 'group'));
+
+                    currentInfo.forEach(opt => {
+                        if (isStandardOptionRow(opt)) {
+                            existingOptionCount++;
+                            if (!templateOpt) templateOpt = opt;
+                            const vk = String(opt.value).trim();
+                            if (!existingOptByVal.has(vk)) {
+                                existingOptByVal.set(vk, opt);
+                            }
+                        }
+                    });
+
+                    const isMultiLike = ['multi', 'rank', 'minrank', 'maxrank'].includes(lowerType);
+                    const leadingPrefix = templateOpt ? (String(templateOpt.label ?? '').match(/^_+/) || [''])[0] : '';
+                    const optType = templateOpt?.type || (isMultiLike ? 'multi' : 'option');
+                    const usesInSyntax = templateOpt?.logic ? /\bin\s*\[/i.test(String(templateOpt.logic)) : isMultiLike;
+                    let logicVar = baseId;
+                    if (templateOpt?.logic) {
+                        const mVar = String(templateOpt.logic).trim().match(/^([A-Za-z0-9_]+)\s*(?:==|in\b)/i);
+                        if (mVar && mVar[1]) logicVar = mVar[1];
+                    }
+
+                    const createNewOptionRow = ({ valKey, rawVal, rawLabel }) => {
+                        const cleanLabel = rawLabel.replace(/^_+/, '');
+                        const parsedVal = !isNaN(Number(valKey)) ? Number(valKey) : rawVal;
+                        return {
+                            id: `opt_${Date.now()}_${valKey}_${Math.random().toString(36).slice(2, 6)}`,
+                            label: `${leadingPrefix}${cleanLabel}`,
+                            type: optType,
+                            row_role: 'option',
+                            logic: usesInSyntax ? `${logicVar} in [${valKey}]` : `${logicVar} == ${valKey}`,
+                            value: parsedVal,
+                            target_var: null,
+                            line: '',
+                            color: null,
+                            bottom_pinned: false,
+                            bottom_order: null,
+                            group_id: null,
+                            group_label: null,
+                            tier: null,
+                            parent_group_id: null,
+                            round: null
+                        };
+                    };
+
+                    if (currentInfo.length === 0) {
+                        isOptionDiff = true;
+                        nextInfo = [
+                            {
+                                id: `opt_base_${Date.now()}`,
+                                label: 'Base',
+                                type: 'base',
+                                row_role: 'base',
+                                logic: s.condition || `${logicVar} is not null`,
+                                value: null,
+                                round: 0
+                            },
+                            ...bvOrderedOpts.map(createNewOptionRow)
+                        ];
+                    } else if (!hasGroupRows) {
+                        const rebuiltOptionRows = bvOrderedOpts.map(item => {
+                            const { valKey, rawLabel } = item;
+                            const expectedClean = rawLabel.replace(/^_+/, '');
+                            const origOpt = existingOptByVal.get(valKey);
+                            if (!origOpt) {
+                                isOptionDiff = true;
+                                return createNewOptionRow(item);
+                            }
+                            const curLabel = String(origOpt.label ?? '');
+                            const curClean = curLabel.replace(/^_+/, '');
+                            if (curClean !== expectedClean) {
+                                isOptionDiff = true;
+                                const pfx = (curLabel.match(/^_+/) || [leadingPrefix])[0];
+                                return { ...origOpt, label: `${pfx}${expectedClean}` };
+                            }
+                            return origOpt;
+                        });
+
+                        if (existingOptionCount !== bvOrderedOpts.length) {
+                            isOptionDiff = true;
+                        }
+
+                        if (isOptionDiff) {
+                            const leadingRows = [];
+                            const trailingRows = [];
+                            let seenFirstOption = false;
+                            currentInfo.forEach(opt => {
+                                if (isStandardOptionRow(opt)) {
+                                    seenFirstOption = true;
+                                    return;
+                                }
+                                if (!seenFirstOption) {
+                                    leadingRows.push(opt);
+                                } else {
+                                    trailingRows.push(opt);
+                                }
+                            });
+                            nextInfo = [...leadingRows, ...rebuiltOptionRows, ...trailingRows];
+                        }
+                    } else {
+                        const seenValKeys = new Set();
+                        const updatedInPlace = [];
+                        currentInfo.forEach(opt => {
+                            if (!isStandardOptionRow(opt)) {
+                                updatedInPlace.push(opt);
+                                return;
+                            }
+                            const valKey = String(opt.value).trim();
+                            if (!bvOptMap.has(valKey)) {
+                                isOptionDiff = true;
+                                return;
+                            }
+                            seenValKeys.add(valKey);
+                            const expectedClean = bvOptMap.get(valKey).replace(/^_+/, '');
+                            const curLabel = String(opt.label ?? '');
+                            const curClean = curLabel.replace(/^_+/, '');
+                            if (curClean !== expectedClean) {
+                                isOptionDiff = true;
+                                const pfx = (curLabel.match(/^_+/) || [leadingPrefix])[0];
+                                updatedInPlace.push({ ...opt, label: `${pfx}${expectedClean}` });
+                            } else {
+                                updatedInPlace.push(opt);
+                            }
+                        });
+                        bvOrderedOpts.forEach(item => {
+                            if (!seenValKeys.has(item.valKey)) {
+                                isOptionDiff = true;
+                                updatedInPlace.push(createNewOptionRow(item));
+                            }
+                        });
+                        if (isOptionDiff) {
+                            nextInfo = updatedInPlace;
+                        }
+                    }
+                }
+
+                if (!isVarLabelDiff && !isGroupDiff && !groupPresetContentChanged && !isOptionDiff) {
+                    return s;
+                }
+
+                if (isVarLabelDiff) labelUpdatedCount++;
+                if (isOptionDiff) optionUpdatedCount++;
+                if (isGroupDiff || groupPresetContentChanged) groupUpdatedCount++;
+
+                let updatedRow = { ...s };
+                if (isVarLabelDiff) {
+                    updatedRow.var_label = String(mapLabel);
+                }
+                if (isOptionDiff) {
+                    updatedRow.info = nextInfo;
+                    if (Array.isArray(updatedRow.customized_fields)) {
+                        updatedRow.customized_fields = updatedRow.customized_fields.filter(f => f !== 'info');
+                    }
+                }
+                if (isGroupDiff) {
+                    updatedRow = syncRowOnPresetUpdate(updatedRow, 'group_preset_name', targetGroup, rankPresets);
+                } else if (groupPresetContentChanged && Array.isArray(updatedRow.customized_fields)) {
+                    updatedRow.customized_fields = updatedRow.customized_fields.filter(f => f !== 'info');
+                }
+
+                if (rid && (isGroupDiff || groupPresetContentChanged || isOptionDiff)) {
+                    presetReapplyIds.push(rid);
+                }
+                return updatedRow;
             });
 
-            if (updatedCount > 0) {
-                setStubs(nextStubs);
+            const hasStubUpdates = labelUpdatedCount > 0 || optionUpdatedCount > 0 || groupUpdatedCount > 0;
+            if (hasStubUpdates || presetsChanged) {
+                if (presetReapplyIds.length > 0) {
+                    setModifiedPresetIds(prev => {
+                        const next = new Set(prev);
+                        presetReapplyIds.forEach(id => next.add(id));
+                        return next;
+                    });
+                }
+                if (hasStubUpdates) {
+                    setStubs(nextStubs);
+                }
                 if (onUnsavedChange) onUnsavedChange(true);
-                alertMessage = `라벨 ${updatedCount}건이 데이터맵 기준으로 업데이트되었습니다.`;
+
+                const msgParts = [];
+                if (labelUpdatedCount > 0) msgParts.push(`문항 라벨 ${labelUpdatedCount}건`);
+                if (optionUpdatedCount > 0) msgParts.push(`보기 라벨 ${optionUpdatedCount}건`);
+                if (groupUpdatedCount > 0) {
+                    msgParts.push(`그룹 프리셋 ${groupUpdatedCount}건`);
+                } else if (presetsChanged) {
+                    msgParts.push('그룹 프리셋 목록 갱신');
+                }
+                alertMessage = `데이터맵 기준으로 ${msgParts.join(', ')} 업데이트되었습니다.`;
             } else {
                 alertMessage = '데이터맵과 다른 라벨이 없습니다.';
             }
@@ -3997,7 +4320,7 @@ const DpRequestTableStep = forwardRef(({ onUnsavedChange, onRefresh }, ref) => {
                 modal.showAlert('알림', alertMessage);
             }, 50);
         }
-    }, [fetchSyncedMapData, loadingSpinner, modal, onUnsavedChange, resolveStubMapBaseId]);
+    }, [auth?.user?.userId, loadingSpinner, modal, onUnsavedChange, rankPresets, resolveStubMapBaseId, syncRecodedLabels]);
 
     // 3) 유형 새로고침: 데이터맵 기준 유형 업데이트 및 유형에 따른 프리셋(auto_group_map 포함) 자동 업데이트
     const handleSyncTypes = useCallback(async () => {
@@ -4220,7 +4543,7 @@ const DpRequestTableStep = forwardRef(({ onUnsavedChange, onRefresh }, ref) => {
     const renderVarLabelHeaderCell = useCallback((props) => (
         <SyncColumnHeaderCell
             title={props.title}
-            tooltip="라벨 새로고침: 데이터맵 기준 라벨 업데이트"
+            tooltip="라벨 새로고침: 데이터맵 기준 업데이트"
             onSync={handleSyncLabels}
             isSyncing={syncingColumn === 'label'}
         />
