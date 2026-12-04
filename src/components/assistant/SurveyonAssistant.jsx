@@ -126,8 +126,37 @@ export const SurveyonAssistant = ({
   });
 
   const [isOpen, setIsOpen] = useState(defaultOpen);
+  const [isChatbotIconHidden, setIsChatbotIconHidden] = useState(() => {
+    try {
+      return localStorage.getItem('surveyon_hide_chatbot_icon') === 'true';
+    } catch {
+      return false;
+    }
+  });
   const [isLoading, setIsLoading] = useState(false);
   const [resumeSession, setResumeSession] = useState(null);
+
+  useEffect(() => {
+    const syncVisibility = (e) => {
+      if (e?.type === 'surveyon:chatbot-visibility') {
+        const hidden = Boolean(e?.detail?.hidden);
+        setIsChatbotIconHidden(hidden);
+        if (hidden) setIsOpen(false);
+        return;
+      }
+      if (e?.type === 'storage' && e.key === 'surveyon_hide_chatbot_icon') {
+        const hidden = e.newValue === 'true';
+        setIsChatbotIconHidden(hidden);
+        if (hidden) setIsOpen(false);
+      }
+    };
+    window.addEventListener('surveyon:chatbot-visibility', syncVisibility);
+    window.addEventListener('storage', syncVisibility);
+    return () => {
+      window.removeEventListener('surveyon:chatbot-visibility', syncVisibility);
+      window.removeEventListener('storage', syncVisibility);
+    };
+  }, []);
 
   // 신고 관련 상태
   const [reportMessageId, setReportMessageId] = useState(null);
@@ -603,6 +632,10 @@ export const SurveyonAssistant = ({
     // 빠른 가이드/추천 칩 클릭 시에도 현재 화면을 백그라운드 캡처하여 VLM 시각 분석 및 기록에 활용합니다.
     handleSend(title, true);
   };
+
+  if (isChatbotIconHidden) {
+    return null;
+  }
 
   return (
     <div id="surveyon-assistant-root">

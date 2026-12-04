@@ -84,6 +84,42 @@ const Sidebar = ({
     const [userOpen, setUserOpen] = useState(false);
     const [hasMergePn, setHasMergePn] = useState(false);
     const [permissionOpen, setPermissionOpen] = useState(false);
+    const [isChatbotHidden, setIsChatbotHidden] = useState(() => {
+        try {
+            return localStorage.getItem("surveyon_hide_chatbot_icon") === "true";
+        } catch {
+            return false;
+        }
+    });
+
+    useEffect(() => {
+        const syncChatbotState = (e) => {
+            if (e?.type === "surveyon:chatbot-visibility") {
+                setIsChatbotHidden(Boolean(e?.detail?.hidden));
+                return;
+            }
+            if (e?.type === "storage" && e.key === "surveyon_hide_chatbot_icon") {
+                setIsChatbotHidden(e.newValue === "true");
+            }
+        };
+        window.addEventListener("surveyon:chatbot-visibility", syncChatbotState);
+        window.addEventListener("storage", syncChatbotState);
+        return () => {
+            window.removeEventListener("surveyon:chatbot-visibility", syncChatbotState);
+            window.removeEventListener("storage", syncChatbotState);
+        };
+    }, []);
+
+    const handleToggleChatbotHidden = () => {
+        const nextHidden = !isChatbotHidden;
+        setIsChatbotHidden(nextHidden);
+        try {
+            localStorage.setItem("surveyon_hide_chatbot_icon", String(nextHidden));
+        } catch { /* ignore */ }
+        window.dispatchEvent(
+            new CustomEvent("surveyon:chatbot-visibility", { detail: { hidden: nextHidden } })
+        );
+    };
     // 모듈 리스트 내 '메인 메뉴' 토글 상태 (기본값 true로 펼쳐둠)
     const [moduleListOpen, setModuleListOpen] = useState(false); // 드롭다운용으로 사용
     const [openSections, setOpenSections] = useState({});
@@ -631,6 +667,46 @@ const Sidebar = ({
                             {bottomActions}
                         </div>
                     )}
+
+                    {/* 챗봇 아이콘 숨기기 토글 (하단 프로필 바로 위 고정 배치) */}
+                    <div className="sidebar-chatbot-toggle-wrap">
+                        <button
+                            type="button"
+                            role="switch"
+                            aria-checked={isChatbotHidden}
+                            className={`sidebar-chatbot-toggle-row ${isChatbotHidden ? "active" : ""}`}
+                            onClick={handleToggleChatbotHidden}
+                            title={isCollapsed ? (isChatbotHidden ? "챗봇 아이콘 표시하기" : "챗봇 아이콘 숨기기") : undefined}
+                        >
+                            <span className="sidebar-chatbot-left">
+                                <svg
+                                    className="sidebar-chatbot-icon"
+                                    width="16"
+                                    height="16"
+                                    viewBox="0 0 24 24"
+                                    fill="none"
+                                    stroke="currentColor"
+                                    strokeWidth="2"
+                                    strokeLinecap="round"
+                                    strokeLinejoin="round"
+                                >
+                                    <path d="M18 4a3 3 0 0 1 3 3v8a3 3 0 0 1 -3 3h-5l-5 3v-3h-2a3 3 0 0 1 -3 -3v-8a3 3 0 0 1 3 -3h12z" />
+                                    <path d="M9.5 9h.01" />
+                                    <path d="M14.5 9h.01" />
+                                    <path d="M9.5 13a3.5 3.5 0 0 0 5 0" />
+                                    {isChatbotHidden && <line x1="3" y1="3" x2="21" y2="21" />}
+                                </svg>
+                                {!isCollapsed && (
+                                    <span className="sidebar-chatbot-label">챗봇 아이콘 숨기기</span>
+                                )}
+                            </span>
+                            {!isCollapsed && (
+                                <span className={`sidebar-chatbot-switch ${isChatbotHidden ? "on" : ""}`}>
+                                    <span className="sidebar-chatbot-knob" />
+                                </span>
+                            )}
+                        </button>
+                    </div>
                 </nav>
 
                 {/* Footer / User Area */}

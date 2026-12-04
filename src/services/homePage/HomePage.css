@@ -751,22 +751,38 @@
 }
 
 /* ===============================
-   🔹 User Dropdown
+   🔹 User & Admin Dropdown (통일 디자인)
 =============================== */
 .hp-user-dropdown {
   position: absolute;
-  top: 48px;
-  right: 0;
+  top: 53px;
+  left: 50%;
+  transform: translateX(-50%);
 
   background: white;
-  border-radius: 14px;
-  min-width: 150px;
+  border-radius: 11px;
+  min-width: 100%;
+  width: max-content;
 
-  padding: 12px 0;
-  box-shadow: 0 8px 22px rgba(0, 0, 0, 0.18);
+  padding: 5px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.16);
 
-  animation: fadeDown 0.18s ease-out;
+  animation: fadeDownCentered 0.18s ease-out;
   z-index: 50;
+}
+
+/* 뾰족한 화살표(말풍선 꼬리) - 사용자 버튼 정중앙 정렬 */
+.hp-user-dropdown::before {
+  content: "";
+  position: absolute;
+  top: -5px;
+  left: 50%;
+  width: 12px;
+  height: 12px;
+  background: white;
+  transform: translateX(-50%) rotate(45deg);
+  box-shadow: -3px -3px 8px rgba(0, 0, 0, 0.04);
+  border-top-left-radius: 2px;
 }
 
 @keyframes fadeDown {
@@ -781,23 +797,48 @@
   }
 }
 
+@keyframes fadeDownCentered {
+  from {
+    opacity: 0;
+    transform: translate(-50%, -4px);
+  }
+
+  to {
+    opacity: 1;
+    transform: translate(-50%, 0);
+  }
+}
+
+.homepage-container .hp-dd-item,
 .hp-dd-item {
+  position: relative;
+  z-index: 1;
   width: 100%;
-  padding: 10px 16px;
+  padding: 7px 10px;
+  border-radius: 7px;
   display: flex;
   align-items: center;
-  gap: 10px;
+  justify-content: center;
+  gap: 6px;
 
-  font-size: 15px;
-  color: #333;
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 1.35;
+  color: #334155;
   background: none;
   border: none;
   white-space: nowrap;
 
   cursor: pointer;
-  transition: 0.2s;
+  transition: background-color 0.16s ease, color 0.16s ease;
 }
 
+.homepage-container .hp-user-dropdown .hp-dd-item {
+  padding-left: 8px;
+  padding-right: 11px;
+}
+
+.homepage-container .hp-dd-item:hover,
 .hp-dd-item:hover {
   background: #f5f5ff;
   color: #4338CA;
@@ -811,12 +852,12 @@
   top: 48px;
   right: -8px;
   background: white;
-  border-radius: 12px;
-  padding: 8px 0;
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.18);
+  border-radius: 11px;
+  padding: 5px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.16);
   animation: fadeDown 0.18s ease-out;
   z-index: 50;
-  min-width: 170px;
+  min-width: 168px;
 }
 
 /* 뾰족한 화살표(말풍선 꼬리) */
@@ -824,12 +865,12 @@
   content: "";
   position: absolute;
   top: -5px;
-  right: 18px;
-  width: 14px;
-  height: 14px;
+  right: 19px;
+  width: 12px;
+  height: 12px;
   background: white;
   transform: rotate(45deg);
-  box-shadow: -3px -3px 8px rgba(0,0,0,0.04);
+  box-shadow: -3px -3px 8px rgba(0, 0, 0, 0.04);
   border-top-left-radius: 2px;
 }
 

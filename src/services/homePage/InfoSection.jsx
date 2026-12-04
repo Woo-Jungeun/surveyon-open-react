@@ -113,8 +113,8 @@ const InfoSection = () => {
               {/* 드롭다운 */}
               {open && (
                 <div className="hp-user-dropdown">
-                  <button className="hp-dd-item" onClick={doLogout}>
-                    <LogOut size={18} />
+                  <button type="button" className="hp-dd-item" onClick={doLogout}>
+                    <LogOut size={16} />
                     <span>로그아웃</span>
                   </button>
                 </div>
@@ -157,7 +157,7 @@ const InfoSection = () => {
                       window.open("/APIs/m/UI/index", "_blank");
                     }}
                   >
-                    <ClipboardList size={18} />
+                    <ClipboardList size={16} />
                     <span>사용자 매뉴얼 가이드</span>
                   </button>
                 </div>
