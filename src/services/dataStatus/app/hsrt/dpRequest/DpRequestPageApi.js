@@ -146,6 +146,36 @@ export function DpRequestPageApi() {
         }
     );
 
+    /** DP 의뢰서 - 문항조합 요약표 목록 및 초기 컨텍스트 조회 */
+    const getSummaryComboList = useMutation(
+        async (data) => await api.post(data, "/dp-request/summary-combo/list", "API_BASE_URL_DATASTATUS")
+    );
+
+    /** DP 의뢰서 - 문항조합 요약표 실시간 미리보기 평가 */
+    const previewSummaryCombo = useMutation(
+        async (data) => await api.post(data, "/dp-request/summary-combo/preview", "API_BASE_URL_DATASTATUS")
+    );
+
+    /** DP 의뢰서 - 문항조합 요약표 생성 / 수정 저장 */
+    const saveSummaryCombo = useMutation(
+        async (data) => await api.post(data, "/dp-request/summary-combo/save", "API_BASE_URL_DATASTATUS")
+    );
+
+    /** DP 의뢰서 - 문항조합 요약표 삭제 */
+    const deleteSummaryCombo = useMutation(
+        async (data) => await api.post(data, "/dp-request/summary-combo/delete", "API_BASE_URL_DATASTATUS")
+    );
+
+    /** DP 의뢰서 - 스터브 내 요약표(척도/숫자/조합) 단건 상세 조회 */
+    const getSummaryItemDetail = useMutation(
+        async (data) => await api.post(data, "/dp-request/summary/item/detail", "API_BASE_URL_DATASTATUS")
+    );
+
+    /** DP 의뢰서 - 스터브 내 요약표(척도/숫자/조합) 단건 즉시 저장 */
+    const saveSummaryItem = useMutation(
+        async (data) => await api.post(data, "/dp-request/summary/item/save", "API_BASE_URL_DATASTATUS")
+    );
+
     /** DP 의뢰서 - Recoded (스터브) 오버뷰 저장 */
     const saveRecodedOverview = useMutation(
         async (data) => await api.post(data, "/dp-request/recoded/overview/save", "API_BASE_URL_DATASTATUS"),
@@ -410,6 +440,12 @@ export function DpRequestPageApi() {
         generateBanner,
         saveBannerDetail,
         getSummaryDetail,
+        getSummaryComboList,
+        previewSummaryCombo,
+        saveSummaryCombo,
+        deleteSummaryCombo,
+        getSummaryItemDetail,
+        saveSummaryItem,
         generateSummaryAuto,
         saveSummaryDetail,
         getRecodedOverview,

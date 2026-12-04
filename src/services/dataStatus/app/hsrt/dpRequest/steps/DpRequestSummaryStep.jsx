@@ -6,11 +6,12 @@ import { loadingSpinnerContext } from "@/components/common/LoadingSpinner.jsx";
 import { modalContext } from "@/components/common/Modal.jsx";
 import useUpdateHistory from '@/hooks/useUpdateHistory';
 import DpRequestManualSummaryModal from './DpRequestManualSummaryModal';
+import ComboSummaryTab from './ComboSummaryTab';
 import { buildDisplayNameMap, resolveDisplayId, getSpss } from "../../../common/spssName";
 
 
 
-const DpRequestSummaryStep = forwardRef(({ onUnsavedChange }, ref) => {
+const DpRequestSummaryStep = forwardRef(({ onUnsavedChange, onRefresh, onSubTabChange }, ref) => {
     const auth = useSelector((store) => store.auth);
     const { getSummaryDetail, saveSummaryDetail, getTableDetail, getBaseVariableList } = DpRequestPageApi();
     const loadingSpinner = useContext(loadingSpinnerContext);
@@ -57,9 +58,15 @@ const DpRequestSummaryStep = forwardRef(({ onUnsavedChange }, ref) => {
     const history = useUpdateHistory('dp-summary');
     const isHistoryAction = useRef(false);
 
+    const comboTabRef = useRef(null);
+    const [comboCount, setComboCount] = useState(0);
+
     // 부모 컴포넌트에서 호출할 수 있도록 기능 노출
     useImperativeHandle(ref, () => ({
         save: async () => {
+            if (currentTab === 'combo') {
+                return await comboTabRef.current?.save?.();
+            }
             return await handleSaveSummary();
         }
     }));
@@ -85,7 +92,47 @@ const DpRequestSummaryStep = forwardRef(({ onUnsavedChange }, ref) => {
     const [summarySearchMap, setSummarySearchMap] = useState({ scale: '', 'open-num': '' });
     const [scalePresets, setScalePresets] = useState([]);
     const [selectedIds, setSelectedIds] = useState([]);
-    const [currentTab, setCurrentTab] = useState('scale'); // 'scale' (척도 문항) | 'open-num' (오픈(숫자) 문항)
+    const [initialJumpTarget] = useState(() => {
+        try {
+            const raw = sessionStorage.getItem('dpSummaryJumpTarget');
+            if (!raw) return null;
+            sessionStorage.removeItem('dpSummaryJumpTarget');
+            const parsed = JSON.parse(raw);
+            if (parsed && parsed.ts && Date.now() - parsed.ts < 15000) {
+                return parsed;
+            }
+        } catch { /* ignore */ }
+        return null;
+    });
+    const [currentTab, setCurrentTab] = useState(() => {
+        if (initialJumpTarget?.summaryKind === 'combo') return 'combo';
+        if (initialJumpTarget?.summaryKind === 'open') return 'open-num';
+        return 'scale';
+    }); // 'scale' (척도 문항) | 'open-num' (오픈(숫자) 문항) | 'combo' (문항조합)
+    const appliedFolderJumpRef = useRef(false);
+    useEffect(() => {
+        if (appliedFolderJumpRef.current) return;
+        if (!initialJumpTarget || initialJumpTarget.summaryKind === 'combo') return;
+        if (!Array.isArray(folders) || folders.length === 0) return;
+        const refId = String(initialJumpTarget.summaryRefId || '');
+        const stubId = String(initialJumpTarget.stubId || '');
+        const matched = folders.find(f => f.id === refId || (stubId && stubId.startsWith(f.id)));
+        appliedFolderJumpRef.current = true;
+        if (matched) {
+            setSelectedSummary(matched.id);
+            setExpandedFolders(prev => {
+                const next = new Set(prev);
+                next.add(matched.id);
+                return next;
+            });
+        }
+    }, [folders, initialJumpTarget]);
+    const onSubTabChangeRef = useRef(onSubTabChange);
+    onSubTabChangeRef.current = onSubTabChange;
+    useEffect(() => {
+        onSubTabChangeRef.current?.(currentTab);
+    }, [currentTab]);
+    useEffect(() => () => onSubTabChangeRef.current?.('scale'), []);
     const [expandedParents, setExpandedParents] = useState(new Set());
 
     // --- 삭제 관리용 스테이트 추가 ---
@@ -1837,943 +1884,974 @@ const DpRequestSummaryStep = forwardRef(({ onUnsavedChange }, ref) => {
                     >
                         오픈(숫자) 문항
                     </div>
-                </div>
-
-                {/* 요약표 자동생성 버튼을 탭 영역 우측에 배치 */}
-                <button
-                    onClick={() => setIsWizardOpen(true)}
-                    style={{
-                        display: 'flex', alignItems: 'center', gap: '6px', height: '32px', fontSize: '13px',
-                        background: '#fff', color: 'var(--srt-primary-600)', border: '1px solid var(--srt-primary-600)', borderRadius: '4px',
-                        padding: '0 16px', fontWeight: 600, cursor: 'pointer', transition: 'all 0.2s'
-                    }}
-                    onMouseEnter={(e) => { e.currentTarget.style.background = 'var(--srt-primary-50)'; }}
-                    onMouseLeave={(e) => { e.currentTarget.style.background = '#fff'; }}
-                >
-                    <Wand2 size={14} />
-                    <span>요약표 자동생성</span>
-                </button>
-            </div>
-
-            {/* 2. 메인 레이아웃 */}
-            <div className="dp-main-layout" onClick={(e) => e.stopPropagation()} style={{ flex: 1, minHeight: 0, display: 'flex', overflow: 'hidden', margin: '16px 16px 16px 16px' }}>
-                <div className={`dp-sidebar-container dp-summary-sidebar-container ${!isSummarySidebarOpen ? 'collapsed' : ''}`} style={{ display: 'flex', flexDirection: 'column', height: '100%', minHeight: 0 }}>
-                    {!isSummarySidebarOpen && (
-                        <div className="dp-sidebar-collapsed-bar" onClick={() => setIsSummarySidebarOpen(true)}>
-                            <div className="dp-collapsed-header">
-                                <ChevronRight size={16} />
-                            </div>
-                        </div>
-                    )}
-                    <div className="dp-sidebar custom-scrollbar" style={{ flex: 1, display: 'flex', flexDirection: 'column', minHeight: 0, overflow: 'hidden' }}>
-                        <div className="dp-sidebar-title" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', paddingRight: '8px' }}>
-                            <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                                <span>원본 변수 목록 ({searchedVariables.length})</span>
-                                {tabSelectedCount > 0 && (
-                                    <span style={{ fontSize: '11px', color: 'var(--srt-primary-600)', fontWeight: 600, background: 'var(--srt-primary-50)', border: '1px solid var(--srt-primary-200)', borderRadius: '4px', padding: '1px 6px', display: 'inline-flex', alignItems: 'center', height: '18px' }}>
-                                        선택 {tabSelectedCount}
-                                    </span>
-                                )}
-                            </div>
-                            <button className="dp-sidebar-toggle-btn-compact" onClick={() => setIsSummarySidebarOpen(false)}>
-                                <ChevronLeft size={16} />
-                            </button>
-                        </div>
-
-                        {/* 2. 검색창 */}
-                        <div style={{ padding: '12px 12px 6px 12px', flexShrink: 0 }}>
-                            <div className="dp-search-input-wrapper" style={{ width: '100%', marginBottom: '0' }}>
-                                <Search size={14} className="dp-search-input-icon" />
-                                <input
-                                    type="text"
-                                    placeholder="변수 ID 또는 라벨 검색..."
-                                    value={summarySearchMap[currentTab] || ''}
-                                    onChange={(e) => {
-                                        const val = e.target.value;
-                                        setSummarySearchMap(prev => ({ ...prev, [currentTab]: val }));
-                                    }}
-                                    className="dp-search-input"
-                                />
-                            </div>
-                        </div>
-
-                        <div style={{ borderBottom: '1px solid #e2e8f0', flexShrink: 0, margin: '0 12px 0px 12px' }} />
-
-                        {/* 4. 아코디언 트리형 변수 목록 */}
-                        <div className="dp-summary-list" style={{ flex: 1, overflowY: 'auto', minHeight: 0, padding: '8px' }}>
-                            {groupedVariables.map((group) => {
-                                const isExpanded = expandedParents.has(group.parentId);
-                                const childIds = group.items.map(item => item.id);
-                                const isAllSelected = childIds.every(id => selectedIds.includes(id));
-                                const isSomeSelected = childIds.some(id => selectedIds.includes(id)) && !isAllSelected;
-
-                                return (
-                                    <div key={group.parentId} style={{ border: '1px solid #e2e8f0', borderRadius: '6px', marginBottom: '4px', overflow: 'hidden', background: '#f8fafc' }}>
-                                        {/* 부모 폴더 헤더 */}
-                                        <div
-                                            draggable
-                                            onDragStart={(e) => handleParentDragStart(e, group)}
-                                            onClick={() => toggleParentExpand(group.parentId)}
-                                            style={{
-                                                display: 'flex',
-                                                alignItems: 'center',
-                                                gap: '6px',
-                                                padding: '6px 8px',
-                                                cursor: 'pointer',
-                                                userSelect: 'none',
-                                                borderBottom: isExpanded ? '1px solid #e2e8f0' : 'none'
-                                            }}
-                                        >
-                                            <div style={{ display: 'flex', alignItems: 'center', color: '#64748b' }}>
-                                                {isExpanded ? <ChevronDown size={12} /> : <ChevronRight size={12} />}
-                                            </div>
-                                            <input
-                                                type="checkbox"
-                                                checked={isAllSelected}
-                                                ref={el => {
-                                                    if (el) el.indeterminate = isSomeSelected;
-                                                }}
-                                                onChange={(e) => handleParentCheckboxClick(e, group)}
-                                                onClick={(e) => e.stopPropagation()}
-                                                style={{ cursor: 'pointer', margin: 0, width: '13px', height: '13px', flexShrink: 0, appearance: 'checkbox', WebkitAppearance: 'checkbox', opacity: 1, display: 'inline-block', position: 'relative' }}
-                                            />
-                                            <span style={{ fontSize: '12.5px', fontWeight: 700, color: '#0f172a', flex: 1, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                                                {group.parentLabel}
-                                            </span>
-                                            {/* group_id 배지 표출 제거 (그룹 단위 spss_name 없음) */}
-                                        </div>
-
-                                        {/* 자식 문항 리스트 */}
-                                        {isExpanded && (
-                                            <div style={{ background: '#ffffff' }}>
-                                                {group.items.map((variable) => {
-                                                    const isSelected = selectedIds.includes(variable.id);
-                                                    return (
-                                                        <div
-                                                            key={variable.id}
-                                                            draggable
-                                                            onDragStart={(e) => handleChildDragStart(e, variable)}
-                                                            onClick={(e) => handleChildClick(e, variable.id)}
-                                                            onMouseUp={() => handleVariableMouseUp(variable)}
-                                                            title={getVariableTooltip(variable)}
-                                                            style={{
-                                                                display: 'flex',
-                                                                alignItems: 'center',
-                                                                gap: '6px',
-                                                                padding: '5px 8px 5px 22px',
-                                                                borderBottom: '1px solid #f1f5f9',
-                                                                cursor: 'grab',
-                                                                background: isSelected ? 'var(--srt-primary-50)' : '#ffffff',
-                                                                transition: 'background-color 0.15s'
-                                                            }}
-                                                        >
-                                                            <input
-                                                                type="checkbox"
-                                                                checked={isSelected}
-                                                                onChange={(e) => handleChildClick(e, variable.id)}
-                                                                onClick={(e) => e.stopPropagation()}
-                                                                style={{ cursor: 'pointer', margin: 0, width: '12px', height: '12px', flexShrink: 0, appearance: 'checkbox', WebkitAppearance: 'checkbox', opacity: 1, display: 'inline-block', position: 'relative' }}
-                                                            />
-                                                            <span style={{ fontSize: '11.5px', color: '#1e293b', fontWeight: 500, flex: 1, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                                                                {variable.label}
-                                                            </span>
-                                                            <span style={{ fontSize: '10.5px', color: '#64748b', fontWeight: 500, marginRight: '8px' }}>
-                                                                {vn(variable)}
-                                                            </span>
-                                                            {currentTab === 'scale' && variable.scale_points && (
-                                                                <span style={{ fontSize: '8.5px', fontWeight: 700, color: 'var(--srt-secondary-600)', background: 'var(--srt-secondary-100)', padding: '1px 4px', borderRadius: '10px', whiteSpace: 'nowrap' }}>
-                                                                    {variable.scale_points}점
-                                                                </span>
-                                                            )}
-                                                        </div>
-                                                    );
-                                                })}
-                                            </div>
-                                        )}
-                                    </div>
-                                );
-                            })}
-                        </div>
-
-                        {/* 요약표 수동 생성 버튼 영역 */}
-                        <div style={{ padding: '12px', borderTop: '1px solid #e2e8f0', background: '#ffffff', flexShrink: 0 }}>
-                            <button
-                                disabled={tabSelectedCount === 0}
-                                onClick={handleOpenManualSummaryModal}
-                                style={{
-                                    width: '100%',
-                                    height: '36px',
-                                    fontSize: '13px',
-                                    fontWeight: 600,
-                                    display: 'flex',
-                                    alignItems: 'center',
-                                    justifyContent: 'center',
-                                    gap: '6px',
-                                    borderRadius: '4px',
-                                    border: 'none',
-                                    background: tabSelectedCount > 0 ? 'var(--srt-primary-600)' : '#cbd5e1',
-                                    color: '#ffffff',
-                                    cursor: tabSelectedCount > 0 ? 'pointer' : 'not-allowed',
-                                    transition: 'all 0.2s',
-                                    boxShadow: tabSelectedCount > 0 ? '0 2px 4px color-mix(in srgb, var(--srt-primary-600) 15%, transparent)' : 'none'
-                                }}
-                                onMouseEnter={(e) => {
-                                    if (tabSelectedCount > 0) e.currentTarget.style.background = 'var(--srt-primary-700)';
-                                }}
-                                onMouseLeave={(e) => {
-                                    if (tabSelectedCount > 0) e.currentTarget.style.background = 'var(--srt-primary-600)';
-                                }}
-                            >
-                                <span>요약표 생성 ({tabSelectedCount}개 선택됨)</span>
-                            </button>
-                        </div>
+                    <div
+                        onClick={() => setCurrentTab('combo')}
+                        style={{
+                            padding: '16px 20px',
+                            cursor: 'pointer',
+                            fontWeight: currentTab === 'combo' ? 600 : 500,
+                            fontSize: '15px',
+                            color: currentTab === 'combo' ? 'var(--srt-primary-600)' : '#64748B',
+                            borderBottom: currentTab === 'combo' ? '3px solid var(--srt-primary-600)' : '3px solid transparent',
+                            marginBottom: '-1px',
+                            transition: 'all 0.2s ease',
+                            display: 'flex',
+                            alignItems: 'center',
+                            gap: '6px',
+                            userSelect: 'none'
+                        }}
+                    >
+                        문항 조합
                     </div>
                 </div>
 
-                <div className="dp-content" style={{ flex: 1, display: 'flex', flexDirection: 'column', minHeight: 0 }}>
-                    <div ref={scrollContainerRef} className="dp-table-container custom-scrollbar" style={{ flex: 1, minHeight: 0, overflowY: 'auto', paddingRight: '16px', display: 'flex', flexDirection: 'column' }}>
-                        {/* 생성된 요약표 목록 헤더 */}
-                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '16px', padding: '0 4px' }}>
-                            <h3 style={{ fontSize: '14px', fontWeight: 700, color: '#0f172a', margin: 0 }}>
-                                생성된 요약표 목록 ({filteredFolders.length}개)
-                            </h3>
-                            <div style={{ display: 'flex', gap: '8px' }}>
-                                <button
-                                    onClick={handleOpenBulkTitleModal}
-                                    style={{
-                                        display: 'flex', alignItems: 'center', gap: '6px', height: '30px', padding: '0 12px',
-                                        fontSize: '12px', fontWeight: 600, background: '#ffffff', color: '#475569',
-                                        border: '1px solid #cbd5e1', borderRadius: '4px', cursor: 'pointer', transition: 'all 0.15s'
-                                    }}
-                                    onMouseEnter={(e) => { e.currentTarget.style.background = '#f8fafc'; }}
-                                    onMouseLeave={(e) => { e.currentTarget.style.background = '#ffffff'; }}
-                                >
-                                    <Edit size={13} />
-                                    <span>제목 일괄 편집</span>
+                {/* 요약표 자동생성 버튼을 탭 영역 우측에 배치 */}
+                {currentTab !== 'combo' && (
+                    <button
+                        onClick={() => setIsWizardOpen(true)}
+                        style={{
+                            display: 'flex', alignItems: 'center', gap: '6px', height: '32px', fontSize: '13px',
+                            background: '#fff', color: 'var(--srt-primary-600)', border: '1px solid var(--srt-primary-600)', borderRadius: '4px',
+                            padding: '0 16px', fontWeight: 600, cursor: 'pointer', transition: 'all 0.2s'
+                        }}
+                        onMouseEnter={(e) => { e.currentTarget.style.background = 'var(--srt-primary-50)'; }}
+                        onMouseLeave={(e) => { e.currentTarget.style.background = '#fff'; }}
+                    >
+                        <Wand2 size={14} />
+                        <span>요약표 자동생성</span>
+                    </button>
+                )}
+            </div>
+
+            {currentTab === 'combo' ? (
+                <ComboSummaryTab
+                    ref={comboTabRef}
+                    initialEditComboId={initialJumpTarget?.summaryKind === 'combo' ? (initialJumpTarget.summaryRefId || '') : ''}
+                    onUnsavedChange={onUnsavedChange}
+                    onRefresh={onRefresh}
+                    onComboCountChange={setComboCount}
+                />
+            ) : (
+                /* 2. 메인 레이아웃 */
+                <div className="dp-main-layout" onClick={(e) => e.stopPropagation()} style={{ flex: 1, minHeight: 0, display: 'flex', overflow: 'hidden', margin: '16px 16px 16px 16px' }}>
+                    <div className={`dp-sidebar-container dp-summary-sidebar-container ${!isSummarySidebarOpen ? 'collapsed' : ''}`} style={{ display: 'flex', flexDirection: 'column', height: '100%', minHeight: 0 }}>
+                        {!isSummarySidebarOpen && (
+                            <div className="dp-sidebar-collapsed-bar" onClick={() => setIsSummarySidebarOpen(true)}>
+                                <div className="dp-collapsed-header">
+                                    <ChevronRight size={16} />
+                                </div>
+                            </div>
+                        )}
+                        <div className="dp-sidebar custom-scrollbar" style={{ flex: 1, display: 'flex', flexDirection: 'column', minHeight: 0, overflow: 'hidden' }}>
+                            <div className="dp-sidebar-title" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', paddingRight: '8px' }}>
+                                <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                                    <span>원본 변수 목록 ({searchedVariables.length})</span>
+                                    {tabSelectedCount > 0 && (
+                                        <span style={{ fontSize: '11px', color: 'var(--srt-primary-600)', fontWeight: 600, background: 'var(--srt-primary-50)', border: '1px solid var(--srt-primary-200)', borderRadius: '4px', padding: '1px 6px', display: 'inline-flex', alignItems: 'center', height: '18px' }}>
+                                            선택 {tabSelectedCount}
+                                        </span>
+                                    )}
+                                </div>
+                                <button className="dp-sidebar-toggle-btn-compact" onClick={() => setIsSummarySidebarOpen(false)}>
+                                    <ChevronLeft size={16} />
                                 </button>
+                            </div>
+
+                            {/* 2. 검색창 */}
+                            <div style={{ padding: '12px 12px 6px 12px', flexShrink: 0 }}>
+                                <div className="dp-search-input-wrapper" style={{ width: '100%', marginBottom: '0' }}>
+                                    <Search size={14} className="dp-search-input-icon" />
+                                    <input
+                                        type="text"
+                                        placeholder="변수 ID 또는 라벨 검색..."
+                                        value={summarySearchMap[currentTab] || ''}
+                                        onChange={(e) => {
+                                            const val = e.target.value;
+                                            setSummarySearchMap(prev => ({ ...prev, [currentTab]: val }));
+                                        }}
+                                        className="dp-search-input"
+                                    />
+                                </div>
+                            </div>
+
+                            <div style={{ borderBottom: '1px solid #e2e8f0', flexShrink: 0, margin: '0 12px 0px 12px' }} />
+
+                            {/* 4. 아코디언 트리형 변수 목록 */}
+                            <div className="dp-summary-list" style={{ flex: 1, overflowY: 'auto', minHeight: 0, padding: '8px' }}>
+                                {groupedVariables.map((group) => {
+                                    const isExpanded = expandedParents.has(group.parentId);
+                                    const childIds = group.items.map(item => item.id);
+                                    const isAllSelected = childIds.every(id => selectedIds.includes(id));
+                                    const isSomeSelected = childIds.some(id => selectedIds.includes(id)) && !isAllSelected;
+
+                                    return (
+                                        <div key={group.parentId} style={{ border: '1px solid #e2e8f0', borderRadius: '6px', marginBottom: '4px', overflow: 'hidden', background: '#f8fafc' }}>
+                                            {/* 부모 폴더 헤더 */}
+                                            <div
+                                                draggable
+                                                onDragStart={(e) => handleParentDragStart(e, group)}
+                                                onClick={() => toggleParentExpand(group.parentId)}
+                                                style={{
+                                                    display: 'flex',
+                                                    alignItems: 'center',
+                                                    gap: '6px',
+                                                    padding: '6px 8px',
+                                                    cursor: 'pointer',
+                                                    userSelect: 'none',
+                                                    borderBottom: isExpanded ? '1px solid #e2e8f0' : 'none'
+                                                }}
+                                            >
+                                                <div style={{ display: 'flex', alignItems: 'center', color: '#64748b' }}>
+                                                    {isExpanded ? <ChevronDown size={12} /> : <ChevronRight size={12} />}
+                                                </div>
+                                                <input
+                                                    type="checkbox"
+                                                    checked={isAllSelected}
+                                                    ref={el => {
+                                                        if (el) el.indeterminate = isSomeSelected;
+                                                    }}
+                                                    onChange={(e) => handleParentCheckboxClick(e, group)}
+                                                    onClick={(e) => e.stopPropagation()}
+                                                    style={{ cursor: 'pointer', margin: 0, width: '13px', height: '13px', flexShrink: 0, appearance: 'checkbox', WebkitAppearance: 'checkbox', opacity: 1, display: 'inline-block', position: 'relative' }}
+                                                />
+                                                <span style={{ fontSize: '12.5px', fontWeight: 700, color: '#0f172a', flex: 1, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                                                    {group.parentLabel}
+                                                </span>
+                                                {/* group_id 배지 표출 제거 (그룹 단위 spss_name 없음) */}
+                                            </div>
+
+                                            {/* 자식 문항 리스트 */}
+                                            {isExpanded && (
+                                                <div style={{ background: '#ffffff' }}>
+                                                    {group.items.map((variable) => {
+                                                        const isSelected = selectedIds.includes(variable.id);
+                                                        return (
+                                                            <div
+                                                                key={variable.id}
+                                                                draggable
+                                                                onDragStart={(e) => handleChildDragStart(e, variable)}
+                                                                onClick={(e) => handleChildClick(e, variable.id)}
+                                                                onMouseUp={() => handleVariableMouseUp(variable)}
+                                                                title={getVariableTooltip(variable)}
+                                                                style={{
+                                                                    display: 'flex',
+                                                                    alignItems: 'center',
+                                                                    gap: '6px',
+                                                                    padding: '5px 8px 5px 22px',
+                                                                    borderBottom: '1px solid #f1f5f9',
+                                                                    cursor: 'grab',
+                                                                    background: isSelected ? 'var(--srt-primary-50)' : '#ffffff',
+                                                                    transition: 'background-color 0.15s'
+                                                                }}
+                                                            >
+                                                                <input
+                                                                    type="checkbox"
+                                                                    checked={isSelected}
+                                                                    onChange={(e) => handleChildClick(e, variable.id)}
+                                                                    onClick={(e) => e.stopPropagation()}
+                                                                    style={{ cursor: 'pointer', margin: 0, width: '12px', height: '12px', flexShrink: 0, appearance: 'checkbox', WebkitAppearance: 'checkbox', opacity: 1, display: 'inline-block', position: 'relative' }}
+                                                                />
+                                                                <span style={{ fontSize: '11.5px', color: '#1e293b', fontWeight: 500, flex: 1, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                                                                    {variable.label}
+                                                                </span>
+                                                                <span style={{ fontSize: '10.5px', color: '#64748b', fontWeight: 500, marginRight: '8px' }}>
+                                                                    {vn(variable)}
+                                                                </span>
+                                                                {currentTab === 'scale' && variable.scale_points && (
+                                                                    <span style={{ fontSize: '8.5px', fontWeight: 700, color: 'var(--srt-secondary-600)', background: 'var(--srt-secondary-100)', padding: '1px 4px', borderRadius: '10px', whiteSpace: 'nowrap' }}>
+                                                                        {variable.scale_points}점
+                                                                    </span>
+                                                                )}
+                                                            </div>
+                                                        );
+                                                    })}
+                                                </div>
+                                            )}
+                                        </div>
+                                    );
+                                })}
+                            </div>
+
+                            {/* 요약표 수동 생성 버튼 영역 */}
+                            <div style={{ padding: '12px', borderTop: '1px solid #e2e8f0', background: '#ffffff', flexShrink: 0 }}>
                                 <button
-                                    className="dp-btn-delete-all"
-                                    onClick={() => {
-                                        modal.showConfirm('알림', '생성된 모든 요약표를 삭제하시겠습니까?', {
-                                            btns: [
-                                                { title: "취소", click: () => { } },
-                                                {
-                                                    title: "확인",
-                                                    click: async () => {
-                                                        const targetFolderIds = filteredFolders.map(f => f.id);
-                                                        const originalTargetIds = targetFolderIds.filter(id => originalFolderIds.includes(id));
-                                                        const newDeletedIds = [...new Set([...deletedSummaryIds, ...originalTargetIds])];
-                                                        setDeletedSummaryIds(newDeletedIds);
-
-                                                        const nextFolders = folders.filter(f => currentTab === 'scale' ? f.type !== 'frequency' : f.type !== 'statistics');
-                                                        setFolders(nextFolders);
-
-                                                        await handleSaveSummary(nextFolders, newDeletedIds, '요약표가 삭제되었습니다.');
-                                                    }
-                                                }
-                                            ]
-                                        });
-                                    }}
+                                    disabled={tabSelectedCount === 0}
+                                    onClick={handleOpenManualSummaryModal}
                                     style={{
-                                        display: 'flex', alignItems: 'center', gap: '6px', height: '30px', padding: '0 12px',
-                                        fontSize: '12px', fontWeight: 600, background: '#ffffff', color: '#ef4444',
-                                        border: '1px solid #fca5a5', borderRadius: '4px', cursor: 'pointer', transition: 'all 0.15s'
+                                        width: '100%',
+                                        height: '36px',
+                                        fontSize: '13px',
+                                        fontWeight: 600,
+                                        display: 'flex',
+                                        alignItems: 'center',
+                                        justifyContent: 'center',
+                                        gap: '6px',
+                                        borderRadius: '4px',
+                                        border: 'none',
+                                        background: tabSelectedCount > 0 ? 'var(--srt-primary-600)' : '#cbd5e1',
+                                        color: '#ffffff',
+                                        cursor: tabSelectedCount > 0 ? 'pointer' : 'not-allowed',
+                                        transition: 'all 0.2s',
+                                        boxShadow: tabSelectedCount > 0 ? '0 2px 4px color-mix(in srgb, var(--srt-primary-600) 15%, transparent)' : 'none'
                                     }}
-                                    onMouseEnter={(e) => { e.currentTarget.style.background = '#fef2f2'; }}
-                                    onMouseLeave={(e) => { e.currentTarget.style.background = '#ffffff'; }}
+                                    onMouseEnter={(e) => {
+                                        if (tabSelectedCount > 0) e.currentTarget.style.background = 'var(--srt-primary-700)';
+                                    }}
+                                    onMouseLeave={(e) => {
+                                        if (tabSelectedCount > 0) e.currentTarget.style.background = 'var(--srt-primary-600)';
+                                    }}
                                 >
-                                    <Trash2 size={13} style={{ color: '#ef4444', stroke: '#ef4444' }} />
-                                    <span>전체 삭제</span>
+                                    <span>요약표 생성 ({tabSelectedCount}개 선택됨)</span>
                                 </button>
                             </div>
                         </div>
+                    </div>
 
-                        <div style={{
-                            background: '#f8fafc',
-                            border: '1px solid #e2e8f0',
-                            borderRadius: '10px',
-                            padding: '10px',
-                            display: 'flex',
-                            flexDirection: 'column',
-                            gap: '8px',
-                            marginTop: '4px',
-                            flex: '1 0 auto',
-                            minHeight: '300px'
-                        }}>
-                            {filteredFolders.length > 0 ? (
-                                filteredFolders.map((folder) => {
-                                    const isExpanded = expandedFolders.has(folder.id);
+                    <div className="dp-content" style={{ flex: 1, display: 'flex', flexDirection: 'column', minHeight: 0 }}>
+                        <div ref={scrollContainerRef} className="dp-table-container custom-scrollbar" style={{ flex: 1, minHeight: 0, overflowY: 'auto', paddingRight: '16px', display: 'flex', flexDirection: 'column' }}>
+                            {/* 생성된 요약표 목록 헤더 */}
+                            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '16px', padding: '0 4px' }}>
+                                <h3 style={{ fontSize: '14px', fontWeight: 700, color: '#0f172a', margin: 0 }}>
+                                    생성된 요약표 목록 ({filteredFolders.length}개)
+                                </h3>
+                                <div style={{ display: 'flex', gap: '8px' }}>
+                                    <button
+                                        onClick={handleOpenBulkTitleModal}
+                                        style={{
+                                            display: 'flex', alignItems: 'center', gap: '6px', height: '30px', padding: '0 12px',
+                                            fontSize: '12px', fontWeight: 600, background: '#ffffff', color: '#475569',
+                                            border: '1px solid #cbd5e1', borderRadius: '4px', cursor: 'pointer', transition: 'all 0.15s'
+                                        }}
+                                        onMouseEnter={(e) => { e.currentTarget.style.background = '#f8fafc'; }}
+                                        onMouseLeave={(e) => { e.currentTarget.style.background = '#ffffff'; }}
+                                    >
+                                        <Edit size={13} />
+                                        <span>제목 일괄 편집</span>
+                                    </button>
+                                    <button
+                                        className="dp-btn-delete-all"
+                                        onClick={() => {
+                                            modal.showConfirm('알림', '생성된 모든 요약표를 삭제하시겠습니까?', {
+                                                btns: [
+                                                    { title: "취소", click: () => { } },
+                                                    {
+                                                        title: "확인",
+                                                        click: async () => {
+                                                            const targetFolderIds = filteredFolders.map(f => f.id);
+                                                            const originalTargetIds = targetFolderIds.filter(id => originalFolderIds.includes(id));
+                                                            const newDeletedIds = [...new Set([...deletedSummaryIds, ...originalTargetIds])];
+                                                            setDeletedSummaryIds(newDeletedIds);
 
-                                    const scalePoints = summaries.find(s => folder.items && folder.items.includes(s.id))?.scale_points || 7;
-                                    const isStatistics = folder.type === 'statistics';
+                                                            const nextFolders = folders.filter(f => currentTab === 'scale' ? f.type !== 'frequency' : f.type !== 'statistics');
+                                                            setFolders(nextFolders);
 
-                                    const badgeList = [];
-                                    const assocSummary = summaries.find(s => s.id === folder.id) ||
-                                        summaries.find(s => folder.items && folder.items.includes(s.id)) ||
-                                        summaries.find(s => s.id === (folder.items && folder.items[0]));
-
-                                    if (isStatistics) {
-                                        if (folder.mean) badgeList.push('평균');
-                                        if (folder.sd) badgeList.push('표준편차');
-                                        if (folder.median) badgeList.push('중앙값');
-                                        if (folder.mode) badgeList.push('최빈값');
-                                    } else {
-                                        if (assocSummary && Array.isArray(assocSummary.info)) {
-                                            assocSummary.info.forEach(item => {
-                                                if (item.disabled) return;
-                                                const isStatisticsItem = item.type === 'statistics' ||
-                                                    item.type === 'mean' ||
-                                                    item.mean === true ||
-                                                    item.tag === 'mean' ||
-                                                    item.value_id === 'mean' ||
-                                                    item.tag === 'median' ||
-                                                    item.tag === 'mode' ||
-                                                    item.value_id === 'median' ||
-                                                    item.value_id === 'mode';
-                                                if (isStatisticsItem) {
-                                                    const hasMean = item.mean === true || item.mean === 'true' || item.mean === 1 || item.mean === '1' || item.tag === 'mean' || item.value_id === 'mean';
-                                                    const hasSd = item.sd === true || item.sd === 'true' || item.sd === 1 || item.sd === '1' || item.tag === 'sd' || item.value_id === 'sd';
-                                                    const hasMedian = item.median === true || item.median === 'true' || item.median === 1 || item.median === '1' || item.tag === 'median' || item.value_id === 'median';
-                                                    const hasMode = item.mode === true || item.mode === 'true' || item.mode === 1 || item.mode === '1' || item.tag === 'mode' || item.value_id === 'mode';
-
-                                                    if (hasMean) badgeList.push('평균');
-                                                    if (hasSd) badgeList.push('표준편차');
-                                                    if (hasMedian) badgeList.push('중앙값');
-                                                    if (hasMode) badgeList.push('최빈값');
-                                                } else {
-                                                    const tagLabel = item.tag || item.label || item.name;
-                                                    if (tagLabel) {
-                                                        const cleanLabel = tagLabel.replace(/\s*요약\s*$/, '').trim();
-                                                        badgeList.push(cleanLabel);
+                                                            await handleSaveSummary(nextFolders, newDeletedIds, '요약표가 삭제되었습니다.');
+                                                        }
                                                     }
-                                                }
+                                                ]
                                             });
-                                        }
+                                        }}
+                                        style={{
+                                            display: 'flex', alignItems: 'center', gap: '6px', height: '30px', padding: '0 12px',
+                                            fontSize: '12px', fontWeight: 600, background: '#ffffff', color: '#ef4444',
+                                            border: '1px solid #fca5a5', borderRadius: '4px', cursor: 'pointer', transition: 'all 0.15s'
+                                        }}
+                                        onMouseEnter={(e) => { e.currentTarget.style.background = '#fef2f2'; }}
+                                        onMouseLeave={(e) => { e.currentTarget.style.background = '#ffffff'; }}
+                                    >
+                                        <Trash2 size={13} style={{ color: '#ef4444', stroke: '#ef4444' }} />
+                                        <span>전체 삭제</span>
+                                    </button>
+                                </div>
+                            </div>
 
-                                        if (badgeList.length === 0) {
-                                            const codes = folder.include_codes || '';
-                                            const hasTopCodes = codes.includes(String(scalePoints)) || codes.includes(String(scalePoints - 1));
-                                            const hasBotCodes = codes.includes('1') || codes.includes('2');
-                                            if (hasTopCodes) badgeList.push(`Top2`);
-                                            if (hasBotCodes) badgeList.push(`Bot2`);
+                            <div style={{
+                                background: '#f8fafc',
+                                border: '1px solid #e2e8f0',
+                                borderRadius: '10px',
+                                padding: '10px',
+                                display: 'flex',
+                                flexDirection: 'column',
+                                gap: '8px',
+                                marginTop: '4px',
+                                flex: '1 0 auto',
+                                minHeight: '300px'
+                            }}>
+                                {filteredFolders.length > 0 ? (
+                                    filteredFolders.map((folder) => {
+                                        const isExpanded = expandedFolders.has(folder.id);
+
+                                        const scalePoints = summaries.find(s => folder.items && folder.items.includes(s.id))?.scale_points || 7;
+                                        const isStatistics = folder.type === 'statistics';
+
+                                        const badgeList = [];
+                                        const assocSummary = summaries.find(s => s.id === folder.id) ||
+                                            summaries.find(s => folder.items && folder.items.includes(s.id)) ||
+                                            summaries.find(s => s.id === (folder.items && folder.items[0]));
+
+                                        if (isStatistics) {
                                             if (folder.mean) badgeList.push('평균');
+                                            if (folder.sd) badgeList.push('표준편차');
+                                            if (folder.median) badgeList.push('중앙값');
+                                            if (folder.mode) badgeList.push('최빈값');
+                                        } else {
+                                            if (assocSummary && Array.isArray(assocSummary.info)) {
+                                                assocSummary.info.forEach(item => {
+                                                    if (item.disabled) return;
+                                                    const isStatisticsItem = item.type === 'statistics' ||
+                                                        item.type === 'mean' ||
+                                                        item.mean === true ||
+                                                        item.tag === 'mean' ||
+                                                        item.value_id === 'mean' ||
+                                                        item.tag === 'median' ||
+                                                        item.tag === 'mode' ||
+                                                        item.value_id === 'median' ||
+                                                        item.value_id === 'mode';
+                                                    if (isStatisticsItem) {
+                                                        const hasMean = item.mean === true || item.mean === 'true' || item.mean === 1 || item.mean === '1' || item.tag === 'mean' || item.value_id === 'mean';
+                                                        const hasSd = item.sd === true || item.sd === 'true' || item.sd === 1 || item.sd === '1' || item.tag === 'sd' || item.value_id === 'sd';
+                                                        const hasMedian = item.median === true || item.median === 'true' || item.median === 1 || item.median === '1' || item.tag === 'median' || item.value_id === 'median';
+                                                        const hasMode = item.mode === true || item.mode === 'true' || item.mode === 1 || item.mode === '1' || item.tag === 'mode' || item.value_id === 'mode';
+
+                                                        if (hasMean) badgeList.push('평균');
+                                                        if (hasSd) badgeList.push('표준편차');
+                                                        if (hasMedian) badgeList.push('중앙값');
+                                                        if (hasMode) badgeList.push('최빈값');
+                                                    } else {
+                                                        const tagLabel = item.tag || item.label || item.name;
+                                                        if (tagLabel) {
+                                                            const cleanLabel = tagLabel.replace(/\s*요약\s*$/, '').trim();
+                                                            badgeList.push(cleanLabel);
+                                                        }
+                                                    }
+                                                });
+                                            }
+
+                                            if (badgeList.length === 0) {
+                                                const codes = folder.include_codes || '';
+                                                const hasTopCodes = codes.includes(String(scalePoints)) || codes.includes(String(scalePoints - 1));
+                                                const hasBotCodes = codes.includes('1') || codes.includes('2');
+                                                if (hasTopCodes) badgeList.push(`Top2`);
+                                                if (hasBotCodes) badgeList.push(`Bot2`);
+                                                if (folder.mean) badgeList.push('평균');
+                                            }
                                         }
-                                    }
 
 
-                                    const fromIdx = folders.findIndex(f => f.id === draggedFolderId);
-                                    const toIdx = folders.findIndex(f => f.id === folder.id);
+                                        const fromIdx = folders.findIndex(f => f.id === draggedFolderId);
+                                        const toIdx = folders.findIndex(f => f.id === folder.id);
 
-                                    const baseBorderColor = (newlyCreatedFolderIds.has(folder.id) || isExpanded) ? 'var(--srt-primary-500)' : '#e2e8f0';
-                                    const baseBorderWidth = (newlyCreatedFolderIds.has(folder.id) || isExpanded) ? '1.5px' : '1px';
-                                    const baseBorderStyle = 'solid';
+                                        const baseBorderColor = (newlyCreatedFolderIds.has(folder.id) || isExpanded) ? 'var(--srt-primary-500)' : '#e2e8f0';
+                                        const baseBorderWidth = (newlyCreatedFolderIds.has(folder.id) || isExpanded) ? '1.5px' : '1px';
+                                        const baseBorderStyle = 'solid';
 
-                                    let customBorderTop = `${baseBorderWidth} ${baseBorderStyle} ${baseBorderColor}`;
-                                    let customBorderBottom = `${baseBorderWidth} ${baseBorderStyle} ${baseBorderColor}`;
-                                    const customBorderRight = `${baseBorderWidth} ${baseBorderStyle} ${baseBorderColor}`;
-                                    const customBorderLeft = `${baseBorderWidth} ${baseBorderStyle} ${baseBorderColor}`;
+                                        let customBorderTop = `${baseBorderWidth} ${baseBorderStyle} ${baseBorderColor}`;
+                                        let customBorderBottom = `${baseBorderWidth} ${baseBorderStyle} ${baseBorderColor}`;
+                                        const customBorderRight = `${baseBorderWidth} ${baseBorderStyle} ${baseBorderColor}`;
+                                        const customBorderLeft = `${baseBorderWidth} ${baseBorderStyle} ${baseBorderColor}`;
 
-                                    if (draggedFolderId && dragOverFolderId === folder.id) {
-                                        if (fromIdx > toIdx) {
-                                            customBorderTop = '3px solid var(--srt-primary-600)';
-                                        } else if (fromIdx < toIdx) {
-                                            customBorderBottom = '3px solid var(--srt-primary-600)';
+                                        if (draggedFolderId && dragOverFolderId === folder.id) {
+                                            if (fromIdx > toIdx) {
+                                                customBorderTop = '3px solid var(--srt-primary-600)';
+                                            } else if (fromIdx < toIdx) {
+                                                customBorderBottom = '3px solid var(--srt-primary-600)';
+                                            }
                                         }
-                                    }
 
-                                    return (
-                                        <div
-                                            key={folder.id}
-                                            draggable={dragEnabledFolderId === folder.id}
-                                            onDragStart={(e) => handleFolderItemDragStart(e, folder.id)}
-                                            onDragOver={(e) => handleFolderItemDragOver(e, folder.id)}
-                                            onDragLeave={handleFolderItemDragLeave}
-                                            onDrop={(e) => handleFolderItemDrop(e, folder.id)}
-                                            onDragEnd={handleFolderItemDragEnd}
-                                            style={{
-                                                borderTop: customBorderTop,
-                                                borderBottom: customBorderBottom,
-                                                borderRight: customBorderRight,
-                                                borderLeft: customBorderLeft,
-                                                borderRadius: '6px',
-                                                background: (newlyCreatedFolderIds.has(folder.id) || isExpanded) ? 'var(--srt-primary-25, #f8fbff)' : '#ffffff',
-                                                boxShadow: '0 1px 2px rgba(0, 0, 0, 0.02)',
-                                                padding: '10px 14px',
-                                                display: 'flex',
-                                                flexDirection: 'column',
-                                                opacity: draggedFolderId === folder.id ? 0.4 : 1,
-                                                transition: 'background-color 0.8s ease, border-color 0.8s ease'
-                                            }}
-                                        >
+                                        return (
+                                            <div
+                                                key={folder.id}
+                                                draggable={dragEnabledFolderId === folder.id}
+                                                onDragStart={(e) => handleFolderItemDragStart(e, folder.id)}
+                                                onDragOver={(e) => handleFolderItemDragOver(e, folder.id)}
+                                                onDragLeave={handleFolderItemDragLeave}
+                                                onDrop={(e) => handleFolderItemDrop(e, folder.id)}
+                                                onDragEnd={handleFolderItemDragEnd}
+                                                style={{
+                                                    borderTop: customBorderTop,
+                                                    borderBottom: customBorderBottom,
+                                                    borderRight: customBorderRight,
+                                                    borderLeft: customBorderLeft,
+                                                    borderRadius: '6px',
+                                                    background: (newlyCreatedFolderIds.has(folder.id) || isExpanded) ? 'var(--srt-primary-25, #f8fbff)' : '#ffffff',
+                                                    boxShadow: '0 1px 2px rgba(0, 0, 0, 0.02)',
+                                                    padding: '10px 14px',
+                                                    display: 'flex',
+                                                    flexDirection: 'column',
+                                                    opacity: draggedFolderId === folder.id ? 0.4 : 1,
+                                                    transition: 'background-color 0.8s ease, border-color 0.8s ease'
+                                                }}
+                                            >
 
-                                            <div style={{ display: 'flex', alignItems: 'center', width: '100%' }}>
-                                                <div
-                                                    style={{ cursor: 'grab', display: 'flex', alignItems: 'center', color: '#94a3b8', marginRight: '6px' }}
-                                                    onMouseDown={() => setDragEnabledFolderId(folder.id)}
-                                                    onMouseUp={() => setDragEnabledFolderId(null)}
-                                                    onMouseLeave={() => setDragEnabledFolderId(null)}
-                                                >
-                                                    <GripVertical size={16} />
+                                                <div style={{ display: 'flex', alignItems: 'center', width: '100%' }}>
+                                                    <div
+                                                        style={{ cursor: 'grab', display: 'flex', alignItems: 'center', color: '#94a3b8', marginRight: '6px' }}
+                                                        onMouseDown={() => setDragEnabledFolderId(folder.id)}
+                                                        onMouseUp={() => setDragEnabledFolderId(null)}
+                                                        onMouseLeave={() => setDragEnabledFolderId(null)}
+                                                    >
+                                                        <GripVertical size={16} />
+                                                    </div>
+
+                                                    <div
+                                                        style={{ flex: 1, minWidth: 0, marginRight: '16px', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '12px', flexWrap: 'wrap' }}
+                                                        onClick={() => toggleFolderExpand(folder.id)}
+                                                    >
+
+                                                        {isExpanded ? (
+                                                            <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }} onClick={(e) => e.stopPropagation()}>
+                                                                <input
+                                                                    type="text"
+                                                                    value={folder.name}
+                                                                    onChange={(e) => {
+                                                                        setFolders(prev => prev.map(f => f.id === folder.id ? { ...f, name: e.target.value } : f));
+                                                                        if (onUnsavedChange) onUnsavedChange(true);
+                                                                    }}
+                                                                    onKeyDown={(e) => {
+                                                                        if (e.key === 'Enter') {
+                                                                            e.target.blur();
+                                                                        }
+                                                                    }}
+                                                                    onClick={(e) => e.stopPropagation()}
+                                                                    onMouseDown={(e) => e.stopPropagation()}
+                                                                    onMouseUp={(e) => e.stopPropagation()}
+                                                                    style={{
+                                                                        fontSize: '13px',
+                                                                        fontWeight: 700,
+                                                                        color: '#1e293b',
+                                                                        border: '1px solid #cbd5e1',
+                                                                        borderRadius: '4px',
+                                                                        padding: '2px 6px',
+                                                                        outline: 'none',
+                                                                        background: '#ffffff',
+                                                                        width: '280px'
+                                                                    }}
+                                                                />
+
+                                                            </div>
+                                                        ) : (
+                                                            <span style={{ fontSize: '13px', fontWeight: 700, color: '#1e293b' }}>
+                                                                {folder.name}
+
+                                                            </span>
+                                                        )}
+                                                        <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                                                            <span style={{ fontSize: '10px', color: '#475569', background: '#f1f5f9', padding: '1px 5px', borderRadius: '3px', fontWeight: 700 }}>
+                                                                {folder.items?.length || 0}개
+                                                            </span>
+                                                            {badgeList.length > 0 && (
+                                                                <div style={{ display: 'flex', gap: '4px' }}>
+                                                                    {badgeList.map(b => {
+                                                                        let bg = '#f1f5f9';
+                                                                        let fg = '#64748b';
+                                                                        const lower = b.toLowerCase();
+
+                                                                        let cleanB = b;
+                                                                        if (lower.startsWith('top')) cleanB = 'Top' + b.slice(3);
+                                                                        else if (lower.startsWith('bot')) cleanB = 'Bot' + b.slice(3);
+                                                                        else if (lower.startsWith('mid')) cleanB = 'Mid' + b.slice(3);
+
+                                                                        if (lower.includes('top')) { bg = 'var(--srt-primary-50)'; fg = 'var(--srt-primary-500)'; }
+                                                                        else if (lower.includes('bot')) { bg = '#fff1f2'; fg = '#f43f5e'; }
+                                                                        else if (lower.includes('mid')) { bg = '#fffbeb'; fg = '#d97706'; }
+                                                                        else if (lower === '평균') { bg = '#ecfdf5'; fg = '#10b981'; }
+                                                                        else if (lower === '표준편차') { bg = '#faf5ff'; fg = '#7c3aed'; }
+                                                                        else if (lower === '중앙값') { bg = '#f0fdf4'; fg = '#15803d'; }
+                                                                        else if (lower === '최빈값') { bg = '#fffbeb'; fg = '#d97706'; }
+
+                                                                        return (
+                                                                            <span key={b} style={{ fontSize: '9px', fontWeight: 700, color: fg, background: bg, padding: '1px 5px', borderRadius: '3px' }}>
+                                                                                {cleanB}
+                                                                            </span>
+                                                                        );
+                                                                    })}
+                                                                </div>
+                                                            )}
+                                                        </div>
+                                                    </div>
+                                                    <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                                                        <button
+                                                            onClick={(e) => {
+                                                                e.stopPropagation();
+                                                                handleOpenEditModal(folder);
+                                                            }}
+                                                            style={{
+                                                                display: 'flex', alignItems: 'center', justifyContent: 'center', width: '28px', height: '28px',
+                                                                background: 'transparent', color: '#64748b', border: 'none', borderRadius: '6px',
+                                                                cursor: 'pointer', transition: 'all 0.15s'
+                                                            }}
+                                                            onMouseEnter={(e) => {
+                                                                e.currentTarget.style.background = 'var(--srt-primary-50)'; e.currentTarget.style.color = 'var(--srt-primary-600)';
+                                                            }}
+                                                            onMouseLeave={(e) => {
+                                                                e.currentTarget.style.background = 'transparent';
+                                                                e.currentTarget.style.color = '#64748b';
+                                                            }}
+                                                            title="요약 설정 수정"
+                                                        >
+                                                            <Edit size={14} />
+                                                        </button>
+
+                                                        <button
+                                                            onClick={() => {
+                                                                const baseMatch = folder.name.match(/^(.*?)(?:_복사본(?:\s+\d+)?)?$/);
+                                                                const baseName = baseMatch ? baseMatch[1] : folder.name;
+
+                                                                const copyNames = folders.map(f => f.name).filter(n => n.startsWith(baseName + "_복사본"));
+                                                                let maxNum = 0;
+                                                                copyNames.forEach(name => {
+                                                                    const numMatch = name.match(/_복사본(?:\s+(\d+))?$/);
+                                                                    if (numMatch) {
+                                                                        const num = numMatch[1] ? parseInt(numMatch[1], 10) : 1;
+                                                                        if (num > maxNum) maxNum = num;
+                                                                    }
+                                                                });
+                                                                const newName = `${baseName}_복사본 ${maxNum + 1}`;
+
+                                                                const newId = `folder_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`;
+                                                                const newFolder = { ...folder, id: newId, name: newName, items: [...(folder.items || [])] };
+                                                                setFolders(prev => {
+                                                                    const idx = prev.findIndex(f => f.id === folder.id);
+                                                                    if (idx === -1) return [...prev, newFolder];
+                                                                    const updated = [...prev];
+                                                                    updated.splice(idx + 1, 0, newFolder);
+                                                                    return updated;
+                                                                });
+                                                                if (onUnsavedChange) onUnsavedChange(true);
+                                                            }}
+                                                            style={{
+                                                                display: 'flex', alignItems: 'center', justifyContent: 'center', width: '28px', height: '28px',
+                                                                background: 'transparent', color: '#64748b', border: 'none', borderRadius: '6px',
+                                                                cursor: 'pointer', transition: 'all 0.15s'
+                                                            }}
+                                                            onMouseEnter={(e) => {
+                                                                e.currentTarget.style.background = '#ecfdf5';
+                                                                e.currentTarget.style.color = '#059669';
+                                                            }}
+                                                            onMouseLeave={(e) => {
+                                                                e.currentTarget.style.background = 'transparent';
+                                                                e.currentTarget.style.color = '#64748b';
+                                                            }}
+                                                            title="복사"
+                                                        >
+                                                            <Copy size={14} />
+                                                        </button>
+
+                                                        <button
+                                                            onClick={() => {
+                                                                modal.showConfirm('확인', '요약표를 삭제하시겠습니까?', {
+                                                                    btns: [
+                                                                        { title: "취소", click: () => { } },
+                                                                        {
+                                                                            title: "삭제",
+                                                                            click: async () => {
+                                                                                const newFolders = folders.filter(f => f.id !== folder.id);
+                                                                                setFolders(newFolders);
+
+                                                                                const deleteKey = folder.stub_id || folder.id;
+                                                                                if (deleteKey && String(deleteKey).trim() !== "") {
+                                                                                    if (originalFolderIds.includes(folder.id) && !folder.id.startsWith('folder_')) {
+                                                                                        const newDeletedIds = [...deletedSummaryIds, deleteKey];
+                                                                                        setDeletedSummaryIds(newDeletedIds);
+                                                                                        await handleSaveSummary(newFolders, newDeletedIds, '요약표가 삭제되었습니다.');
+                                                                                    } else {
+                                                                                        if (onUnsavedChange) onUnsavedChange(true);
+                                                                                    }
+                                                                                } else {
+                                                                                    if (onUnsavedChange) onUnsavedChange(true);
+                                                                                }
+                                                                            }
+                                                                        }
+                                                                    ]
+                                                                });
+                                                            }}
+                                                            style={{
+                                                                display: 'flex', alignItems: 'center', justifyContent: 'center', width: '28px', height: '28px',
+                                                                background: 'transparent', color: '#ef4444', border: 'none', borderRadius: '6px',
+                                                                cursor: 'pointer', transition: 'all 0.15s'
+                                                            }}
+                                                            onMouseEnter={(e) => {
+                                                                e.currentTarget.style.background = '#fff1f2';
+                                                                e.currentTarget.style.color = '#dc2626';
+                                                            }}
+                                                            onMouseLeave={(e) => {
+                                                                e.currentTarget.style.background = 'transparent';
+                                                                e.currentTarget.style.color = '#64748b';
+                                                            }}
+                                                            title="삭제"
+                                                        >
+                                                            <Trash2 size={14} />
+                                                        </button>
+                                                    </div>
                                                 </div>
 
-                                                <div
-                                                    style={{ flex: 1, minWidth: 0, marginRight: '16px', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '12px', flexWrap: 'wrap' }}
-                                                    onClick={() => toggleFolderExpand(folder.id)}
-                                                >
+                                                {isExpanded && (
+                                                    <div style={{ marginTop: (currentTab === 'scale' || currentTab === 'open-num') ? '8px' : '4px', borderTop: '1px solid #f1f5f9', paddingTop: (currentTab === 'scale' || currentTab === 'open-num') ? '4px' : '0px' }}>
 
-                                                    {isExpanded ? (
-                                                        <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }} onClick={(e) => e.stopPropagation()}>
+                                                        <div style={{ display: 'none', alignItems: 'center', gap: '8px', padding: '10px 14px', background: '#f8fafc', borderRadius: '6px', border: '1px solid #e2e8f0', marginBottom: '12px' }}>
+                                                            <span style={{ fontSize: '12px', fontWeight: 700, color: '#475569', whiteSpace: 'nowrap' }}>요약표 타이틀명:</span>
                                                             <input
+                                                                id={`folder-name-input-${folder.id}`}
                                                                 type="text"
                                                                 value={folder.name}
                                                                 onChange={(e) => {
                                                                     setFolders(prev => prev.map(f => f.id === folder.id ? { ...f, name: e.target.value } : f));
                                                                     if (onUnsavedChange) onUnsavedChange(true);
                                                                 }}
-                                                                onKeyDown={(e) => {
-                                                                    if (e.key === 'Enter') {
-                                                                        e.target.blur();
-                                                                    }
-                                                                }}
-                                                                onClick={(e) => e.stopPropagation()}
-                                                                onMouseDown={(e) => e.stopPropagation()}
-                                                                onMouseUp={(e) => e.stopPropagation()}
-                                                                style={{
-                                                                    fontSize: '13px',
-                                                                    fontWeight: 700,
-                                                                    color: '#1e293b',
-                                                                    border: '1px solid #cbd5e1',
-                                                                    borderRadius: '4px',
-                                                                    padding: '2px 6px',
-                                                                    outline: 'none',
-                                                                    background: '#ffffff',
-                                                                    width: '280px'
-                                                                }}
+                                                                style={{ flex: 1, padding: '5px 10px', fontSize: '12.5px', border: '1px solid #cbd5e1', borderRadius: '4px', outline: 'none', background: '#ffffff', color: '#1e293b' }}
                                                             />
-
                                                         </div>
-                                                    ) : (
-                                                        <span style={{ fontSize: '13px', fontWeight: 700, color: '#1e293b' }}>
-                                                            {folder.name}
 
-                                                        </span>
-                                                    )}
-                                                    <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                                                        <span style={{ fontSize: '10px', color: '#475569', background: '#f1f5f9', padding: '1px 5px', borderRadius: '3px', fontWeight: 700 }}>
-                                                            {folder.items?.length || 0}개
-                                                        </span>
-                                                        {badgeList.length > 0 && (
-                                                            <div style={{ display: 'flex', gap: '4px' }}>
-                                                                {badgeList.map(b => {
-                                                                    let bg = '#f1f5f9';
-                                                                    let fg = '#64748b';
-                                                                    const lower = b.toLowerCase();
+                                                        {currentTab === 'scale' && (
 
-                                                                    let cleanB = b;
-                                                                    if (lower.startsWith('top')) cleanB = 'Top' + b.slice(3);
-                                                                    else if (lower.startsWith('bot')) cleanB = 'Bot' + b.slice(3);
-                                                                    else if (lower.startsWith('mid')) cleanB = 'Mid' + b.slice(3);
 
-                                                                    if (lower.includes('top')) { bg = 'var(--srt-primary-50)'; fg = 'var(--srt-primary-500)'; }
-                                                                    else if (lower.includes('bot')) { bg = '#fff1f2'; fg = '#f43f5e'; }
-                                                                    else if (lower.includes('mid')) { bg = '#fffbeb'; fg = '#d97706'; }
-                                                                    else if (lower === '평균') { bg = '#ecfdf5'; fg = '#10b981'; }
-                                                                    else if (lower === '표준편차') { bg = '#faf5ff'; fg = '#7c3aed'; }
-                                                                    else if (lower === '중앙값') { bg = '#f0fdf4'; fg = '#15803d'; }
-                                                                    else if (lower === '최빈값') { bg = '#fffbeb'; fg = '#d97706'; }
+                                                            <div style={{ display: 'flex', alignItems: 'center', gap: '16px', marginBottom: '10px', padding: '0 4px' }}>
+                                                                <span style={{ fontSize: '12px', fontWeight: 700, color: '#475569' }}>포함 요약표 구성 (뱃지):</span>
+                                                                <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
+                                                                    {assocSummary && Array.isArray(assocSummary.info) && assocSummary.info.map((item, idx) => {
+                                                                        const isMean = (item.type === 'statistics' && item.mean) ||
+                                                                            item.type === 'mean' ||
+                                                                            item.mean === true ||
+                                                                            item.tag === 'mean' ||
+                                                                            item.value_id === 'mean';
 
-                                                                    return (
-                                                                        <span key={b} style={{ fontSize: '9px', fontWeight: 700, color: fg, background: bg, padding: '1px 5px', borderRadius: '3px' }}>
-                                                                            {cleanB}
-                                                                        </span>
-                                                                    );
-                                                                })}
+                                                                        let b = '';
+                                                                        if (isMean) {
+                                                                            b = '평균';
+                                                                        } else {
+                                                                            const tagLabel = item.tag || item.label || item.name || '';
+                                                                            b = tagLabel.replace(/\s*요약\s*$/, '').trim();
+                                                                        }
+
+                                                                        if (!b) return null;
+
+                                                                        let bg = '#f1f5f9';
+                                                                        let fg = '#64748b';
+                                                                        let border = '1px solid #cbd5e1';
+                                                                        const lower = b.toLowerCase();
+
+                                                                        if (item.disabled) {
+                                                                            bg = '#f8fafc';
+                                                                            fg = '#94a3b8';
+                                                                            border = '1px dashed #cbd5e1';
+                                                                        } else {
+                                                                            if (lower.includes('top')) { bg = 'var(--srt-primary-50)'; fg = 'var(--srt-primary-500)'; border = '1px solid var(--srt-primary-200)'; }
+                                                                            else if (lower.includes('bot')) { bg = '#fff1f2'; fg = '#f43f5e'; border = '1px solid #fca5a5'; }
+                                                                            else if (lower.includes('mid')) { bg = '#fffbeb'; fg = '#d97706'; border = '1px solid #fde68a'; }
+                                                                            else if (lower === '평균') { bg = '#ecfdf5'; fg = '#10b981'; border = '1px solid #a7f3d0'; }
+                                                                            else if (lower === '중앙값') { bg = '#faf5ff'; fg = '#7c3aed'; border = '1px solid #e9d5ff'; }
+                                                                            else if (lower === '최빈값') { bg = '#fffbeb'; fg = '#d97706'; border = '1px solid #fde68a'; }
+                                                                        }
+
+                                                                        let cleanB = b;
+                                                                        if (lower.startsWith('top')) cleanB = 'Top' + b.slice(3);
+                                                                        else if (lower.startsWith('bot')) cleanB = 'Bot' + b.slice(3);
+                                                                        else if (lower.startsWith('mid')) cleanB = 'Mid' + b.slice(3);
+
+                                                                        return (
+                                                                            <span
+                                                                                key={`${b}_${idx}`}
+                                                                                onClick={() => {
+                                                                                    setSummaries(prev => prev.map(s => {
+                                                                                        const isTarget = s.id === folder.id ||
+                                                                                            (folder.items && folder.items.includes(s.id));
+                                                                                        if (isTarget) {
+                                                                                            return {
+                                                                                                ...s,
+                                                                                                info: s.info.map((inner, innerIdx) => {
+                                                                                                    if (innerIdx === idx) {
+                                                                                                        return { ...inner, disabled: !inner.disabled };
+                                                                                                    }
+                                                                                                    return inner;
+                                                                                                })
+                                                                                            };
+                                                                                        }
+                                                                                        return s;
+                                                                                    }));
+                                                                                    if (onUnsavedChange) onUnsavedChange(true);
+                                                                                }}
+                                                                                style={{
+                                                                                    fontSize: '10.5px',
+                                                                                    fontWeight: 600,
+                                                                                    padding: '3px 8px',
+                                                                                    borderRadius: '12px',
+                                                                                    color: fg,
+                                                                                    background: bg,
+                                                                                    border: border,
+                                                                                    userSelect: 'none',
+                                                                                    cursor: 'pointer',
+                                                                                    opacity: item.disabled ? 0.6 : 1,
+                                                                                    transition: 'all 0.15s ease-in-out'
+                                                                                }}
+                                                                            >
+                                                                                {cleanB}
+                                                                            </span>
+                                                                        );
+                                                                    })
+                                                                    }
+                                                                </div>
+                                                            </div>
+
+
+                                                        )}
+                                                        {currentTab === 'open-num' && (
+                                                            <div style={{ display: 'flex', alignItems: 'center', gap: '16px', marginBottom: '10px', padding: '0 4px' }}>
+                                                                <span style={{ fontSize: '12px', fontWeight: 700, color: '#475569' }}>포함 요약표 구성 (뱃지):</span>
+                                                                <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
+                                                                    <span
+                                                                        onClick={() => {
+                                                                            const nextMean = !folder.mean;
+                                                                            if (!nextMean && !folder.sd && !folder.median && !folder.mode) {
+                                                                                modal.showAlert('알림', '최소 하나 이상의 통계 옵션(평균/표준편차/중앙값/최빈값)을 선택해 주세요.');
+                                                                                return;
+                                                                            }
+                                                                            setFolders(prev => prev.map(f => f.id === folder.id ? { ...f, mean: nextMean } : f));
+                                                                            if (onUnsavedChange) onUnsavedChange(true);
+                                                                        }}
+                                                                        style={{
+                                                                            fontSize: '10.5px',
+                                                                            fontWeight: 600,
+                                                                            padding: '3px 8px',
+                                                                            borderRadius: '12px',
+                                                                            color: folder.mean ? '#10b981' : '#94a3b8',
+                                                                            background: folder.mean ? '#ecfdf5' : '#f8fafc',
+                                                                            border: folder.mean ? '1px solid #a7f3d0' : '1px dashed #cbd5e1',
+                                                                            userSelect: 'none',
+                                                                            cursor: 'pointer',
+                                                                            opacity: folder.mean ? 1 : 0.5,
+                                                                            transition: 'all 0.15s ease-in-out'
+                                                                        }}
+                                                                    >
+                                                                        평균
+                                                                    </span>
+
+                                                                    <span
+                                                                        onClick={() => {
+                                                                            const nextSd = !folder.sd;
+                                                                            if (!folder.mean && !nextSd && !folder.median && !folder.mode) {
+                                                                                modal.showAlert('알림', '최소 하나 이상의 통계 옵션(평균/표준편차/중앙값/최빈값)을 선택해 주세요.');
+                                                                                return;
+                                                                            }
+                                                                            setFolders(prev => prev.map(f => f.id === folder.id ? { ...f, sd: nextSd } : f));
+                                                                            if (onUnsavedChange) onUnsavedChange(true);
+                                                                        }}
+                                                                        style={{
+                                                                            fontSize: '10.5px',
+                                                                            fontWeight: 600,
+                                                                            padding: '3px 8px',
+                                                                            borderRadius: '12px',
+                                                                            color: folder.sd ? '#7c3aed' : '#94a3b8',
+                                                                            background: folder.sd ? '#faf5ff' : '#f8fafc',
+                                                                            border: folder.sd ? '1px solid #e9d5ff' : '1px dashed #cbd5e1',
+                                                                            userSelect: 'none',
+                                                                            cursor: 'pointer',
+                                                                            opacity: folder.sd ? 1 : 0.5,
+                                                                            transition: 'all 0.15s ease-in-out'
+                                                                        }}
+                                                                    >
+                                                                        표준편차
+                                                                    </span>
+
+                                                                    <span
+                                                                        onClick={() => {
+                                                                            const nextMedian = !folder.median;
+                                                                            if (!folder.mean && !folder.sd && !nextMedian && !folder.mode) {
+                                                                                modal.showAlert('알림', '최소 하나 이상의 통계 옵션(평균/표준편차/중앙값/최빈값)을 선택해 주세요.');
+                                                                                return;
+                                                                            }
+                                                                            setFolders(prev => prev.map(f => f.id === folder.id ? { ...f, median: nextMedian } : f));
+                                                                            if (onUnsavedChange) onUnsavedChange(true);
+                                                                        }}
+                                                                        style={{
+                                                                            fontSize: '10.5px',
+                                                                            fontWeight: 600,
+                                                                            padding: '3px 8px',
+                                                                            borderRadius: '12px',
+                                                                            color: folder.median ? '#15803d' : '#94a3b8',
+                                                                            background: folder.median ? '#f0fdf4' : '#f8fafc',
+                                                                            border: folder.median ? '1px solid #bbf7d0' : '1px dashed #cbd5e1',
+                                                                            userSelect: 'none',
+                                                                            cursor: 'pointer',
+                                                                            opacity: folder.median ? 1 : 0.5,
+                                                                            transition: 'all 0.15s ease-in-out'
+                                                                        }}
+                                                                    >
+                                                                        중앙값
+                                                                    </span>
+
+                                                                    <span
+                                                                        onClick={() => {
+                                                                            const nextMode = !folder.mode;
+                                                                            if (!folder.mean && !folder.sd && !folder.median && !nextMode) {
+                                                                                modal.showAlert('알림', '최소 하나 이상의 통계 옵션(평균/표준편차/중앙값/최빈값)을 선택해 주세요.');
+                                                                                return;
+                                                                            }
+                                                                            setFolders(prev => prev.map(f => f.id === folder.id ? { ...f, mode: nextMode } : f));
+                                                                            if (onUnsavedChange) onUnsavedChange(true);
+                                                                        }}
+                                                                        style={{
+                                                                            fontSize: '10.5px',
+                                                                            fontWeight: 600,
+                                                                            padding: '3px 8px',
+                                                                            borderRadius: '12px',
+                                                                            color: folder.mode ? '#d97706' : '#94a3b8',
+                                                                            background: folder.mode ? '#fffbeb' : '#f8fafc',
+                                                                            border: folder.mode ? '1px solid #fde68a' : '1px dashed #cbd5e1',
+                                                                            userSelect: 'none',
+                                                                            cursor: 'pointer',
+                                                                            opacity: folder.mode ? 1 : 0.5,
+                                                                            transition: 'all 0.15s ease-in-out'
+                                                                        }}
+                                                                    >
+                                                                        최빈값
+                                                                    </span>
+                                                                </div>
                                                             </div>
                                                         )}
-                                                    </div>
-                                                </div>
-                                                <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                                                    <button
-                                                        onClick={(e) => {
-                                                            e.stopPropagation();
-                                                            handleOpenEditModal(folder);
-                                                        }}
-                                                        style={{
-                                                            display: 'flex', alignItems: 'center', justifyContent: 'center', width: '28px', height: '28px',
-                                                            background: 'transparent', color: '#64748b', border: 'none', borderRadius: '6px',
-                                                            cursor: 'pointer', transition: 'all 0.15s'
-                                                        }}
-                                                        onMouseEnter={(e) => {
-                                                            e.currentTarget.style.background = 'var(--srt-primary-50)'; e.currentTarget.style.color = 'var(--srt-primary-600)';
-                                                        }}
-                                                        onMouseLeave={(e) => {
-                                                            e.currentTarget.style.background = 'transparent';
-                                                            e.currentTarget.style.color = '#64748b';
-                                                        }}
-                                                        title="요약 설정 수정"
-                                                    >
-                                                        <Edit size={14} />
-                                                    </button>
+                                                        {(currentTab === 'scale' || currentTab === 'open-num') && (
+                                                            <hr style={{ border: 'none', borderTop: '1px solid #f1f5f9', margin: '6px 0 10px 0' }} />
+                                                        )}
 
-                                                    <button
-                                                        onClick={() => {
-                                                            const baseMatch = folder.name.match(/^(.*?)(?:_복사본(?:\s+\d+)?)?$/);
-                                                            const baseName = baseMatch ? baseMatch[1] : folder.name;
+                                                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '6px', padding: '0 4px' }}>
+                                                            <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                                                                <span style={{ fontSize: '12.5px', fontWeight: 700, color: '#334155' }}>상세 변수 및 교차표 문구 매핑</span>
+                                                                <span style={{ fontSize: '11px', color: '#64748b', fontWeight: 500, userSelect: 'none' }}>
+                                                                    💡 입력창 중 하나를 선택해 엑셀 열을 붙여넣기(Ctrl+V)하면 아래로 자동 채워집니다.
+                                                                </span>
+                                                            </div>
+                                                            <button
+                                                                onClick={() => handleOpenBulkItemLabelModal(folder.id)}
+                                                                style={{
+                                                                    height: '28px', padding: '0 12px', fontSize: '11.5px', fontWeight: 600,
+                                                                    background: '#ffffff', color: '#475569', border: '1px solid #cbd5e1', borderRadius: '6px',
+                                                                    boxShadow: '0 1px 2px rgba(0,0,0,0.05)',
+                                                                    cursor: 'pointer', transition: 'all 0.2s'
+                                                                }}
+                                                                onMouseEnter={(e) => { e.currentTarget.style.background = '#f1f5f9'; e.currentTarget.style.borderColor = '#94a3b8'; }}
+                                                                onMouseLeave={(e) => { e.currentTarget.style.background = '#ffffff'; e.currentTarget.style.borderColor = '#cbd5e1'; }}
+                                                            >
+                                                                교차표 문구 일괄 편집
+                                                            </button>
+                                                        </div>
 
-                                                            const copyNames = folders.map(f => f.name).filter(n => n.startsWith(baseName + "_복사본"));
-                                                            let maxNum = 0;
-                                                            copyNames.forEach(name => {
-                                                                const numMatch = name.match(/_복사본(?:\s+(\d+))?$/);
-                                                                if (numMatch) {
-                                                                    const num = numMatch[1] ? parseInt(numMatch[1], 10) : 1;
-                                                                    if (num > maxNum) maxNum = num;
-                                                                }
-                                                            });
-                                                            const newName = `${baseName}_복사본 ${maxNum + 1}`;
-
-                                                            const newId = `folder_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`;
-                                                            const newFolder = { ...folder, id: newId, name: newName, items: [...(folder.items || [])] };
-                                                            setFolders(prev => {
-                                                                const idx = prev.findIndex(f => f.id === folder.id);
-                                                                if (idx === -1) return [...prev, newFolder];
-                                                                const updated = [...prev];
-                                                                updated.splice(idx + 1, 0, newFolder);
-                                                                return updated;
-                                                            });
-                                                            if (onUnsavedChange) onUnsavedChange(true);
-                                                        }}
-                                                        style={{
-                                                            display: 'flex', alignItems: 'center', justifyContent: 'center', width: '28px', height: '28px',
-                                                            background: 'transparent', color: '#64748b', border: 'none', borderRadius: '6px',
-                                                            cursor: 'pointer', transition: 'all 0.15s'
-                                                        }}
-                                                        onMouseEnter={(e) => {
-                                                            e.currentTarget.style.background = '#ecfdf5';
-                                                            e.currentTarget.style.color = '#059669';
-                                                        }}
-                                                        onMouseLeave={(e) => {
-                                                            e.currentTarget.style.background = 'transparent';
-                                                            e.currentTarget.style.color = '#64748b';
-                                                        }}
-                                                        title="복사"
-                                                    >
-                                                        <Copy size={14} />
-                                                    </button>
-
-                                                    <button
-                                                        onClick={() => {
-                                                            modal.showConfirm('확인', '요약표를 삭제하시겠습니까?', {
-                                                                btns: [
-                                                                    { title: "취소", click: () => { } },
-                                                                    {
-                                                                        title: "삭제",
-                                                                        click: async () => {
-                                                                            const newFolders = folders.filter(f => f.id !== folder.id);
-                                                                            setFolders(newFolders);
-
-                                                                            const deleteKey = folder.stub_id || folder.id;
-                                                                            if (deleteKey && String(deleteKey).trim() !== "") {
-                                                                                if (originalFolderIds.includes(folder.id) && !folder.id.startsWith('folder_')) {
-                                                                                    const newDeletedIds = [...deletedSummaryIds, deleteKey];
-                                                                                    setDeletedSummaryIds(newDeletedIds);
-                                                                                    await handleSaveSummary(newFolders, newDeletedIds, '요약표가 삭제되었습니다.');
-                                                                                } else {
-                                                                                    if (onUnsavedChange) onUnsavedChange(true);
+                                                        <div style={{ border: '1px solid #e2e8f0', borderRadius: '8px', overflow: 'hidden', background: '#ffffff', boxShadow: '0 1px 3px rgba(0,0,0,0.02)' }}>
+                                                            <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '11.5px' }}>
+                                                                <thead>
+                                                                    <tr style={{ background: '#f8fafc', borderBottom: '1px solid #e2e8f0', color: '#475569', fontWeight: 700 }}>
+                                                                        <th style={{ padding: '10px 14px', textAlign: 'left', width: '200px', fontSize: '11.5px', color: '#475569' }}>변수 ID</th>
+                                                                        <th style={{ padding: '10px 14px', textAlign: 'left', fontSize: '11.5px', color: '#475569' }}>교차표 문구</th>
+                                                                    </tr>
+                                                                </thead>
+                                                                <tbody>
+                                                                    {folder.items.map((itemId, idx) => {
+                                                                        const varInfo = summaries.find(s => s.id === itemId);
+                                                                        const baseVar = baseVariables.find(v => v.id === itemId || v.base_id === itemId);
+                                                                        const showLabel = baseVar ? baseVar.label || baseVar.name : '';
+                                                                        const labelValue = (() => {
+                                                                            let val = varInfo ? varInfo.label : showLabel;
+                                                                            if (varInfo && folder && folder.name) {
+                                                                                if (isLabelCorrupted(varInfo.label, folder.name)) {
+                                                                                    val = showLabel;
                                                                                 }
-                                                                            } else {
-                                                                                if (onUnsavedChange) onUnsavedChange(true);
                                                                             }
-                                                                        }
-                                                                    }
-                                                                ]
-                                                            });
-                                                        }}
-                                                        style={{
-                                                            display: 'flex', alignItems: 'center', justifyContent: 'center', width: '28px', height: '28px',
-                                                            background: 'transparent', color: '#ef4444', border: 'none', borderRadius: '6px',
-                                                            cursor: 'pointer', transition: 'all 0.15s'
-                                                        }}
-                                                        onMouseEnter={(e) => {
-                                                            e.currentTarget.style.background = '#fff1f2';
-                                                            e.currentTarget.style.color = '#dc2626';
-                                                        }}
-                                                        onMouseLeave={(e) => {
-                                                            e.currentTarget.style.background = 'transparent';
-                                                            e.currentTarget.style.color = '#64748b';
-                                                        }}
-                                                        title="삭제"
-                                                    >
-                                                        <Trash2 size={14} />
-                                                    </button>
-                                                </div>
-                                            </div>
-
-                                            {isExpanded && (
-                                                <div style={{ marginTop: (currentTab === 'scale' || currentTab === 'open-num') ? '8px' : '4px', borderTop: '1px solid #f1f5f9', paddingTop: (currentTab === 'scale' || currentTab === 'open-num') ? '4px' : '0px' }}>
-
-                                                    <div style={{ display: 'none', alignItems: 'center', gap: '8px', padding: '10px 14px', background: '#f8fafc', borderRadius: '6px', border: '1px solid #e2e8f0', marginBottom: '12px' }}>
-                                                        <span style={{ fontSize: '12px', fontWeight: 700, color: '#475569', whiteSpace: 'nowrap' }}>요약표 타이틀명:</span>
-                                                        <input
-                                                            id={`folder-name-input-${folder.id}`}
-                                                            type="text"
-                                                            value={folder.name}
-                                                            onChange={(e) => {
-                                                                setFolders(prev => prev.map(f => f.id === folder.id ? { ...f, name: e.target.value } : f));
-                                                                if (onUnsavedChange) onUnsavedChange(true);
-                                                            }}
-                                                            style={{ flex: 1, padding: '5px 10px', fontSize: '12.5px', border: '1px solid #cbd5e1', borderRadius: '4px', outline: 'none', background: '#ffffff', color: '#1e293b' }}
-                                                        />
-                                                    </div>
-
-                                                    {currentTab === 'scale' && (
-
-
-                                                        <div style={{ display: 'flex', alignItems: 'center', gap: '16px', marginBottom: '10px', padding: '0 4px' }}>
-                                                            <span style={{ fontSize: '12px', fontWeight: 700, color: '#475569' }}>포함 요약표 구성 (뱃지):</span>
-                                                            <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
-                                                                {assocSummary && Array.isArray(assocSummary.info) && assocSummary.info.map((item, idx) => {
-                                                                    const isMean = (item.type === 'statistics' && item.mean) ||
-                                                                        item.type === 'mean' ||
-                                                                        item.mean === true ||
-                                                                        item.tag === 'mean' ||
-                                                                        item.value_id === 'mean';
-
-                                                                    let b = '';
-                                                                    if (isMean) {
-                                                                        b = '평균';
-                                                                    } else {
-                                                                        const tagLabel = item.tag || item.label || item.name || '';
-                                                                        b = tagLabel.replace(/\s*요약\s*$/, '').trim();
-                                                                    }
-
-                                                                    if (!b) return null;
-
-                                                                    let bg = '#f1f5f9';
-                                                                    let fg = '#64748b';
-                                                                    let border = '1px solid #cbd5e1';
-                                                                    const lower = b.toLowerCase();
-
-                                                                    if (item.disabled) {
-                                                                        bg = '#f8fafc';
-                                                                        fg = '#94a3b8';
-                                                                        border = '1px dashed #cbd5e1';
-                                                                    } else {
-                                                                        if (lower.includes('top')) { bg = 'var(--srt-primary-50)'; fg = 'var(--srt-primary-500)'; border = '1px solid var(--srt-primary-200)'; }
-                                                                        else if (lower.includes('bot')) { bg = '#fff1f2'; fg = '#f43f5e'; border = '1px solid #fca5a5'; }
-                                                                        else if (lower.includes('mid')) { bg = '#fffbeb'; fg = '#d97706'; border = '1px solid #fde68a'; }
-                                                                        else if (lower === '평균') { bg = '#ecfdf5'; fg = '#10b981'; border = '1px solid #a7f3d0'; }
-                                                                        else if (lower === '중앙값') { bg = '#faf5ff'; fg = '#7c3aed'; border = '1px solid #e9d5ff'; }
-                                                                        else if (lower === '최빈값') { bg = '#fffbeb'; fg = '#d97706'; border = '1px solid #fde68a'; }
-                                                                    }
-
-                                                                    let cleanB = b;
-                                                                    if (lower.startsWith('top')) cleanB = 'Top' + b.slice(3);
-                                                                    else if (lower.startsWith('bot')) cleanB = 'Bot' + b.slice(3);
-                                                                    else if (lower.startsWith('mid')) cleanB = 'Mid' + b.slice(3);
-
-                                                                    return (
-                                                                        <span
-                                                                            key={`${b}_${idx}`}
-                                                                            onClick={() => {
-                                                                                setSummaries(prev => prev.map(s => {
-                                                                                    const isTarget = s.id === folder.id ||
-                                                                                        (folder.items && folder.items.includes(s.id));
-                                                                                    if (isTarget) {
-                                                                                        return {
-                                                                                            ...s,
-                                                                                            info: s.info.map((inner, innerIdx) => {
-                                                                                                if (innerIdx === idx) {
-                                                                                                    return { ...inner, disabled: !inner.disabled };
-                                                                                                }
-                                                                                                return inner;
-                                                                                            })
-                                                                                        };
-                                                                                    }
-                                                                                    return s;
-                                                                                }));
-                                                                                if (onUnsavedChange) onUnsavedChange(true);
-                                                                            }}
-                                                                            style={{
-                                                                                fontSize: '10.5px',
-                                                                                fontWeight: 600,
-                                                                                padding: '3px 8px',
-                                                                                borderRadius: '12px',
-                                                                                color: fg,
-                                                                                background: bg,
-                                                                                border: border,
-                                                                                userSelect: 'none',
-                                                                                cursor: 'pointer',
-                                                                                opacity: item.disabled ? 0.6 : 1,
-                                                                                transition: 'all 0.15s ease-in-out'
-                                                                            }}
-                                                                        >
-                                                                            {cleanB}
-                                                                        </span>
-                                                                    );
-                                                                })
-                                                                }
-                                                            </div>
-                                                        </div>
-
-
-                                                    )}
-                                                    {currentTab === 'open-num' && (
-                                                        <div style={{ display: 'flex', alignItems: 'center', gap: '16px', marginBottom: '10px', padding: '0 4px' }}>
-                                                            <span style={{ fontSize: '12px', fontWeight: 700, color: '#475569' }}>포함 요약표 구성 (뱃지):</span>
-                                                            <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
-                                                                <span
-                                                                    onClick={() => {
-                                                                        const nextMean = !folder.mean;
-                                                                        if (!nextMean && !folder.sd && !folder.median && !folder.mode) {
-                                                                            modal.showAlert('알림', '최소 하나 이상의 통계 옵션(평균/표준편차/중앙값/최빈값)을 선택해 주세요.');
-                                                                            return;
-                                                                        }
-                                                                        setFolders(prev => prev.map(f => f.id === folder.id ? { ...f, mean: nextMean } : f));
-                                                                        if (onUnsavedChange) onUnsavedChange(true);
-                                                                    }}
-                                                                    style={{
-                                                                        fontSize: '10.5px',
-                                                                        fontWeight: 600,
-                                                                        padding: '3px 8px',
-                                                                        borderRadius: '12px',
-                                                                        color: folder.mean ? '#10b981' : '#94a3b8',
-                                                                        background: folder.mean ? '#ecfdf5' : '#f8fafc',
-                                                                        border: folder.mean ? '1px solid #a7f3d0' : '1px dashed #cbd5e1',
-                                                                        userSelect: 'none',
-                                                                        cursor: 'pointer',
-                                                                        opacity: folder.mean ? 1 : 0.5,
-                                                                        transition: 'all 0.15s ease-in-out'
-                                                                    }}
-                                                                >
-                                                                    평균
-                                                                </span>
-
-                                                                <span
-                                                                    onClick={() => {
-                                                                        const nextSd = !folder.sd;
-                                                                        if (!folder.mean && !nextSd && !folder.median && !folder.mode) {
-                                                                            modal.showAlert('알림', '최소 하나 이상의 통계 옵션(평균/표준편차/중앙값/최빈값)을 선택해 주세요.');
-                                                                            return;
-                                                                        }
-                                                                        setFolders(prev => prev.map(f => f.id === folder.id ? { ...f, sd: nextSd } : f));
-                                                                        if (onUnsavedChange) onUnsavedChange(true);
-                                                                    }}
-                                                                    style={{
-                                                                        fontSize: '10.5px',
-                                                                        fontWeight: 600,
-                                                                        padding: '3px 8px',
-                                                                        borderRadius: '12px',
-                                                                        color: folder.sd ? '#7c3aed' : '#94a3b8',
-                                                                        background: folder.sd ? '#faf5ff' : '#f8fafc',
-                                                                        border: folder.sd ? '1px solid #e9d5ff' : '1px dashed #cbd5e1',
-                                                                        userSelect: 'none',
-                                                                        cursor: 'pointer',
-                                                                        opacity: folder.sd ? 1 : 0.5,
-                                                                        transition: 'all 0.15s ease-in-out'
-                                                                    }}
-                                                                >
-                                                                    표준편차
-                                                                </span>
-
-                                                                <span
-                                                                    onClick={() => {
-                                                                        const nextMedian = !folder.median;
-                                                                        if (!folder.mean && !folder.sd && !nextMedian && !folder.mode) {
-                                                                            modal.showAlert('알림', '최소 하나 이상의 통계 옵션(평균/표준편차/중앙값/최빈값)을 선택해 주세요.');
-                                                                            return;
-                                                                        }
-                                                                        setFolders(prev => prev.map(f => f.id === folder.id ? { ...f, median: nextMedian } : f));
-                                                                        if (onUnsavedChange) onUnsavedChange(true);
-                                                                    }}
-                                                                    style={{
-                                                                        fontSize: '10.5px',
-                                                                        fontWeight: 600,
-                                                                        padding: '3px 8px',
-                                                                        borderRadius: '12px',
-                                                                        color: folder.median ? '#15803d' : '#94a3b8',
-                                                                        background: folder.median ? '#f0fdf4' : '#f8fafc',
-                                                                        border: folder.median ? '1px solid #bbf7d0' : '1px dashed #cbd5e1',
-                                                                        userSelect: 'none',
-                                                                        cursor: 'pointer',
-                                                                        opacity: folder.median ? 1 : 0.5,
-                                                                        transition: 'all 0.15s ease-in-out'
-                                                                    }}
-                                                                >
-                                                                    중앙값
-                                                                </span>
-
-                                                                <span
-                                                                    onClick={() => {
-                                                                        const nextMode = !folder.mode;
-                                                                        if (!folder.mean && !folder.sd && !folder.median && !nextMode) {
-                                                                            modal.showAlert('알림', '최소 하나 이상의 통계 옵션(평균/표준편차/중앙값/최빈값)을 선택해 주세요.');
-                                                                            return;
-                                                                        }
-                                                                        setFolders(prev => prev.map(f => f.id === folder.id ? { ...f, mode: nextMode } : f));
-                                                                        if (onUnsavedChange) onUnsavedChange(true);
-                                                                    }}
-                                                                    style={{
-                                                                        fontSize: '10.5px',
-                                                                        fontWeight: 600,
-                                                                        padding: '3px 8px',
-                                                                        borderRadius: '12px',
-                                                                        color: folder.mode ? '#d97706' : '#94a3b8',
-                                                                        background: folder.mode ? '#fffbeb' : '#f8fafc',
-                                                                        border: folder.mode ? '1px solid #fde68a' : '1px dashed #cbd5e1',
-                                                                        userSelect: 'none',
-                                                                        cursor: 'pointer',
-                                                                        opacity: folder.mode ? 1 : 0.5,
-                                                                        transition: 'all 0.15s ease-in-out'
-                                                                    }}
-                                                                >
-                                                                    최빈값
-                                                                </span>
-                                                            </div>
-                                                        </div>
-                                                    )}
-                                                    {(currentTab === 'scale' || currentTab === 'open-num') && (
-                                                        <hr style={{ border: 'none', borderTop: '1px solid #f1f5f9', margin: '6px 0 10px 0' }} />
-                                                    )}
-
-                                                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '6px', padding: '0 4px' }}>
-                                                        <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                                                            <span style={{ fontSize: '12.5px', fontWeight: 700, color: '#334155' }}>상세 변수 및 교차표 문구 매핑</span>
-                                                            <span style={{ fontSize: '11px', color: '#64748b', fontWeight: 500, userSelect: 'none' }}>
-                                                                💡 입력창 중 하나를 선택해 엑셀 열을 붙여넣기(Ctrl+V)하면 아래로 자동 채워집니다.
-                                                            </span>
-                                                        </div>
-                                                        <button
-                                                            onClick={() => handleOpenBulkItemLabelModal(folder.id)}
-                                                            style={{
-                                                                height: '28px', padding: '0 12px', fontSize: '11.5px', fontWeight: 600,
-                                                                background: '#ffffff', color: '#475569', border: '1px solid #cbd5e1', borderRadius: '6px',
-                                                                boxShadow: '0 1px 2px rgba(0,0,0,0.05)',
-                                                                cursor: 'pointer', transition: 'all 0.2s'
-                                                            }}
-                                                            onMouseEnter={(e) => { e.currentTarget.style.background = '#f1f5f9'; e.currentTarget.style.borderColor = '#94a3b8'; }}
-                                                            onMouseLeave={(e) => { e.currentTarget.style.background = '#ffffff'; e.currentTarget.style.borderColor = '#cbd5e1'; }}
-                                                        >
-                                                            교차표 문구 일괄 편집
-                                                        </button>
-                                                    </div>
-
-                                                    <div style={{ border: '1px solid #e2e8f0', borderRadius: '8px', overflow: 'hidden', background: '#ffffff', boxShadow: '0 1px 3px rgba(0,0,0,0.02)' }}>
-                                                        <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '11.5px' }}>
-                                                            <thead>
-                                                                <tr style={{ background: '#f8fafc', borderBottom: '1px solid #e2e8f0', color: '#475569', fontWeight: 700 }}>
-                                                                    <th style={{ padding: '10px 14px', textAlign: 'left', width: '200px', fontSize: '11.5px', color: '#475569' }}>변수 ID</th>
-                                                                    <th style={{ padding: '10px 14px', textAlign: 'left', fontSize: '11.5px', color: '#475569' }}>교차표 문구</th>
-                                                                </tr>
-                                                            </thead>
-                                                            <tbody>
-                                                                {folder.items.map((itemId, idx) => {
-                                                                    const varInfo = summaries.find(s => s.id === itemId);
-                                                                    const baseVar = baseVariables.find(v => v.id === itemId || v.base_id === itemId);
-                                                                    const showLabel = baseVar ? baseVar.label || baseVar.name : '';
-                                                                    const labelValue = (() => {
-                                                                        let val = varInfo ? varInfo.label : showLabel;
-                                                                        if (varInfo && folder && folder.name) {
-                                                                            if (isLabelCorrupted(varInfo.label, folder.name)) {
-                                                                                val = showLabel;
-                                                                            }
-                                                                        }
-                                                                        return val;
-                                                                    })();
-                                                                    return (
-                                                                        <tr key={itemId} style={{ borderBottom: '1px solid #f1f5f9', transition: 'background-color 0.15s' }} onMouseEnter={(e) => { e.currentTarget.style.backgroundColor = '#f8fafc'; }} onMouseLeave={(e) => { e.currentTarget.style.backgroundColor = 'transparent'; }}>
-                                                                            <td style={{ padding: '10px 14px', verticalAlign: 'middle' }}>
-                                                                                <span style={{
-                                                                                    display: 'inline-block',
-                                                                                    padding: '3px 8px',
-                                                                                    background: '#f1f5f9',
-                                                                                    color: '#475569',
-                                                                                    borderRadius: '6px',
-                                                                                    fontWeight: 600,
-                                                                                    fontFamily: 'monospace',
-                                                                                    fontSize: '11px',
-                                                                                    border: '1px solid #e2e8f0'
-                                                                                }}>
-                                                                                    {dn(itemId)}
-                                                                                </span>
-                                                                            </td>
-                                                                            <td style={{ padding: '8px 14px' }}>
-                                                                                <input
-                                                                                    type="text"
-                                                                                    value={labelValue}
-                                                                                    onChange={(e) => {
-                                                                                        setSummaries(prev => {
-                                                                                            const exists = prev.some(s => s.id === itemId);
-                                                                                            if (exists) {
-                                                                                                return prev.map(s => s.id === itemId ? { ...s, label: e.target.value } : s);
-                                                                                            } else {
-                                                                                                return [
-                                                                                                    ...prev,
-                                                                                                    {
-                                                                                                        id: itemId,
-                                                                                                        label: e.target.value,
-                                                                                                        subId: itemId,
-                                                                                                        type: baseVar?.type || 'frequency',
-                                                                                                        info: baseVar?.info || baseVar?.categories || []
-                                                                                                    }
-                                                                                                ];
-                                                                                            }
-                                                                                        });
-                                                                                        if (onUnsavedChange) onUnsavedChange(true);
-                                                                                    }}
-                                                                                    onPaste={(e) => handlePasteLabels(e, idx, folder.items)}
-                                                                                    onFocus={(e) => {
-                                                                                        e.currentTarget.style.borderColor = 'var(--srt-primary-500)';
-                                                                                        e.currentTarget.style.boxShadow = '0 0 0 3px color-mix(in srgb, var(--srt-primary-500) 8%, transparent)';
-                                                                                        e.currentTarget.style.backgroundColor = '#ffffff';
-                                                                                    }}
-                                                                                    onBlur={(e) => {
-                                                                                        e.currentTarget.style.borderColor = '#e2e8f0';
-                                                                                        e.currentTarget.style.boxShadow = 'none';
-                                                                                        e.currentTarget.style.backgroundColor = '#fdfdfd';
-                                                                                    }}
-                                                                                    style={{
-                                                                                        width: '100%',
-                                                                                        padding: '6px 12px',
-                                                                                        border: '1px solid #e2e8f0',
+                                                                            return val;
+                                                                        })();
+                                                                        return (
+                                                                            <tr key={itemId} style={{ borderBottom: '1px solid #f1f5f9', transition: 'background-color 0.15s' }} onMouseEnter={(e) => { e.currentTarget.style.backgroundColor = '#f8fafc'; }} onMouseLeave={(e) => { e.currentTarget.style.backgroundColor = 'transparent'; }}>
+                                                                                <td style={{ padding: '10px 14px', verticalAlign: 'middle' }}>
+                                                                                    <span style={{
+                                                                                        display: 'inline-block',
+                                                                                        padding: '3px 8px',
+                                                                                        background: '#f1f5f9',
+                                                                                        color: '#475569',
                                                                                         borderRadius: '6px',
-                                                                                        outline: 'none',
-                                                                                        color: '#1e293b',
-                                                                                        fontSize: '11.5px',
-                                                                                        background: '#fdfdfd',
-                                                                                        transition: 'all 0.15s ease-in-out'
-                                                                                    }}
-                                                                                />
-                                                                            </td>
-                                                                        </tr>
-                                                                    );
-                                                                })}
-                                                            </tbody>
-                                                        </table>
+                                                                                        fontWeight: 600,
+                                                                                        fontFamily: 'monospace',
+                                                                                        fontSize: '11px',
+                                                                                        border: '1px solid #e2e8f0'
+                                                                                    }}>
+                                                                                        {dn(itemId)}
+                                                                                    </span>
+                                                                                </td>
+                                                                                <td style={{ padding: '8px 14px' }}>
+                                                                                    <input
+                                                                                        type="text"
+                                                                                        value={labelValue}
+                                                                                        onChange={(e) => {
+                                                                                            setSummaries(prev => {
+                                                                                                const exists = prev.some(s => s.id === itemId);
+                                                                                                if (exists) {
+                                                                                                    return prev.map(s => s.id === itemId ? { ...s, label: e.target.value } : s);
+                                                                                                } else {
+                                                                                                    return [
+                                                                                                        ...prev,
+                                                                                                        {
+                                                                                                            id: itemId,
+                                                                                                            label: e.target.value,
+                                                                                                            subId: itemId,
+                                                                                                            type: baseVar?.type || 'frequency',
+                                                                                                            info: baseVar?.info || baseVar?.categories || []
+                                                                                                        }
+                                                                                                    ];
+                                                                                                }
+                                                                                            });
+                                                                                            if (onUnsavedChange) onUnsavedChange(true);
+                                                                                        }}
+                                                                                        onPaste={(e) => handlePasteLabels(e, idx, folder.items)}
+                                                                                        onFocus={(e) => {
+                                                                                            e.currentTarget.style.borderColor = 'var(--srt-primary-500)';
+                                                                                            e.currentTarget.style.boxShadow = '0 0 0 3px color-mix(in srgb, var(--srt-primary-500) 8%, transparent)';
+                                                                                            e.currentTarget.style.backgroundColor = '#ffffff';
+                                                                                        }}
+                                                                                        onBlur={(e) => {
+                                                                                            e.currentTarget.style.borderColor = '#e2e8f0';
+                                                                                            e.currentTarget.style.boxShadow = 'none';
+                                                                                            e.currentTarget.style.backgroundColor = '#fdfdfd';
+                                                                                        }}
+                                                                                        style={{
+                                                                                            width: '100%',
+                                                                                            padding: '6px 12px',
+                                                                                            border: '1px solid #e2e8f0',
+                                                                                            borderRadius: '6px',
+                                                                                            outline: 'none',
+                                                                                            color: '#1e293b',
+                                                                                            fontSize: '11.5px',
+                                                                                            background: '#fdfdfd',
+                                                                                            transition: 'all 0.15s ease-in-out'
+                                                                                        }}
+                                                                                    />
+                                                                                </td>
+                                                                            </tr>
+                                                                        );
+                                                                    })}
+                                                                </tbody>
+                                                            </table>
+                                                        </div>
+
                                                     </div>
+                                                )}
 
-                                                </div>
-                                            )}
-
-                                        </div>
-                                    );
-                                })
-                            ) : (
-                                <div style={{
-                                    display: 'flex',
-                                    alignItems: 'center',
-                                    justifyContent: 'center',
-                                    flex: 1,
-                                    color: '#94a3b8',
-                                    fontSize: '13.5px',
-                                    fontWeight: 500,
-                                    userSelect: 'none'
-                                }}>
-                                    등록된 요약표가 없습니다.
-                                </div>
-                            )}</div>
+                                            </div>
+                                        );
+                                    })
+                                ) : (
+                                    <div style={{
+                                        display: 'flex',
+                                        alignItems: 'center',
+                                        justifyContent: 'center',
+                                        flex: 1,
+                                        color: '#94a3b8',
+                                        fontSize: '13.5px',
+                                        fontWeight: 500,
+                                        userSelect: 'none'
+                                    }}>
+                                        등록된 요약표가 없습니다.
+                                    </div>
+                                )}</div>
+                        </div>
                     </div>
                 </div>
-            </div>
+            )}
 
             {/* 요약표 일괄 자동 생성 마법사 모달 */}
             {isWizardOpen && (

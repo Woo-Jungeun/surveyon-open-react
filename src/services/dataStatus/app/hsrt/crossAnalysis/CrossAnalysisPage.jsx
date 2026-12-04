@@ -1258,21 +1258,26 @@ const CrossTableGrid = React.memo(({ dataItem, showN, showPct, decimalN, decimal
                                 </td>
                                 {columns.map((col, i) => {
                                     const cell = row.cells?.[col.key] || resultData.data?.[row.key]?.[col.key];
-                                    if (!cell || (typeof cell !== 'object' && cell === '')) return <td key={col.key} style={{ borderTop: topBorderAttr, borderLeft: i > 0 ? gridBorder : 'none', padding: '2px 8px', textAlign: 'right', color: uiSettings?.theme_text_muted || '#cbd5e1' }}>-</td>;
+                                    if (!cell || cell.is_na === true || cell.cell_type === 'na' || (typeof cell !== 'object' && cell === '')) return <td key={col.key} style={{ borderTop: topBorderAttr, borderLeft: i > 0 ? gridBorder : 'none', padding: '2px 8px', textAlign: 'right', color: uiSettings?.theme_text_muted || '#cbd5e1' }}>-</td>;
 
                                     let valN = cell.count ?? cell.n ?? null;
                                     let valP = cell.percent ?? cell.pct ?? null;
                                     let singleVal = (valN === null && valP === null) ? cell.value ?? cell : null;
+                                    const isZeroProtected = cell.protect_zero_value === true;
 
                                     const isBaseCell = cell.is_base || isBaseRow || String(cell.cell_type ?? "").toLowerCase() === "base";
 
                                     let formattedSingleVal = singleVal;
+                                    const cellPostfix = cell.postfix ?? row.postfix ?? infoItem.postfix ?? '';
                                     if (singleVal !== null && typeof singleVal !== 'object') {
-                                        const statType = String(row.stat_type || row.type || "").toLowerCase();
-                                        const role = String(row.row_role || "").toLowerCase();
-                                        if (role === 'stat' || ['mean', 'std', 'median', 'min', 'max', 'var'].includes(statType)) {
+                                        const statType = String(cell.stat_type || row.stat_type || row.type || "").toLowerCase();
+                                        const role = String(cell.cell_type === 'stat' ? 'stat' : (row.row_role || "")).toLowerCase();
+                                        if (statType === 'n') {
+                                            formattedSingleVal = Math.round(Number(singleVal)).toLocaleString();
+                                        } else if (role === 'stat' || ['mean', 'std', 'median', 'mode', 'min', 'max', 'var', 'wscore', 'nps', 'diff', 'ratio'].includes(statType)) {
                                             const digitsKey = `${statType}_digits`;
-                                            const digits = effectivePolicy[digitsKey] ?? 1;
+                                            const fallbackDigits = (statType === 'nps' || statType === 'diff' || statType === 'ratio') ? 1 : 2;
+                                            const digits = effectivePolicy[digitsKey] ?? fallbackDigits;
                                             formattedSingleVal = Number(singleVal).toLocaleString(undefined, { minimumFractionDigits: digits, maximumFractionDigits: digits });
                                         } else if (typeof singleVal === 'number' || (!isNaN(Number(singleVal)) && String(singleVal).trim() !== '')) {
                                             formattedSingleVal = Number(singleVal).toLocaleString();
@@ -1307,10 +1312,13 @@ const CrossTableGrid = React.memo(({ dataItem, showN, showPct, decimalN, decimal
                                                 }}>{formatPercentValue(valP, effectivePolicy)}%</div>
                                             )}
                                             {singleVal !== null && typeof singleVal !== 'object' && (
-                                                <div style={{ fontSize: uiSettings?.font_size ? `${uiSettings.font_size}px` : '12px' }}>
+                                                <div
+                                                    data-protect-zero={isZeroProtected ? 'true' : undefined}
+                                                    style={{ fontSize: uiSettings?.font_size ? `${uiSettings.font_size}px` : '12px' }}
+                                                >
                                                     {row.prefix || infoItem.prefix || ''}
                                                     {formattedSingleVal}
-                                                    {row.postfix || infoItem.postfix || ''}
+                                                    {cellPostfix}
                                                 </div>
                                             )}
                                             {singleVal === null && valN === null && valP === null && <span style={{ color: uiSettings?.theme_text_muted || '#cbd5e1' }}>-</span>}
@@ -1938,17 +1946,61 @@ const BannerBlock = React.memo(({ banner, index, isLast, showN, showPct, decimal
                 <div style={{ width: '100%', borderBottom: '2px dashed #cbd5e1', margin: '10px 0 10px 0' }} />
             )}
             <div id={`banner_block_${banner.id}`} data-table-id={banner.id} style={{ display: 'flex', flexDirection: 'column', gap: '8px', paddingBottom: isLast ? '10px' : '0' }}>
-                {/* Title Indicator */}
-                <div style={{
-                    alignSelf: 'flex-start',
-                    display: 'inline-flex', alignItems: 'center',
-                    background: 'var(--srt-primary-100, #e0e7ff)',
-                    padding: '6px 16px',
-                    borderRadius: '24px'
-                }}>
-                    <span style={{ fontSize: '14px', fontWeight: 800, color: 'var(--srt-primary-900)', lineHeight: 1.3 }}>
-                        {banner.label}
-                    </span>
+                {/* Title Indicator + Read-Only Summary Option Badges */}
+                <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                    <div style={{
+                        display: 'inline-flex', alignItems: 'center',
+                        background: 'var(--srt-primary-100, #e0e7ff)',
+                        padding: '6px 16px',
+                        borderRadius: '24px'
+                    }}>
+                        <span style={{ fontSize: '14px', fontWeight: 800, color: 'var(--srt-primary-900)', lineHeight: 1.3 }}>
+                            {banner.label}
+                        </span>
+                    </div>
+                    {(
+                        (Array.isArray(banner.optionBadges) && banner.optionBadges.length > 0) ||
+                        banner.baseMismatchInfo?.hasMismatch
+                    ) && (
+                        <div style={{ display: 'inline-flex', alignItems: 'center', gap: '5px', flexWrap: 'wrap' }}>
+                            {(banner.optionBadges || []).map((badge, bIdx) => (
+                                <span
+                                    key={bIdx}
+                                    style={{
+                                        fontSize: '11.5px',
+                                        fontWeight: 600,
+                                        padding: '3px 10px',
+                                        borderRadius: '999px',
+                                        background: '#f1f5f9',
+                                        color: '#475569',
+                                        border: '1px solid #e2e8f0',
+                                        lineHeight: 1.3,
+                                        userSelect: 'none'
+                                    }}
+                                >
+                                    {badge}
+                                </span>
+                            ))}
+                            {banner.baseMismatchInfo?.hasMismatch && !(banner.optionBadges || []).some(b => String(b).includes('Base 불일치')) && (
+                                <span
+                                    title={banner.baseMismatchInfo.tooltip}
+                                    style={{
+                                        fontSize: '11.5px',
+                                        fontWeight: 700,
+                                        padding: '3px 10px',
+                                        borderRadius: '999px',
+                                        background: '#fffbeb',
+                                        color: '#b45309',
+                                        border: '1px solid #fde68a',
+                                        lineHeight: 1.3,
+                                        userSelect: 'none'
+                                    }}
+                                >
+                                    Base 불일치
+                                </span>
+                            )}
+                        </div>
+                    )}
                 </div>
                 {/* 1. Data Grid (Moved up) */}
                 <div style={{ background: '#fff', borderRadius: '10px', border: '1px solid #e2e8f0', padding: 0, overflow: 'hidden', boxShadow: '0 1px 2px rgba(0,0,0,0.05)', display: 'flex', flexDirection: 'column', flexShrink: 0 }}>
@@ -3449,6 +3501,22 @@ const CrossAnalysisPage = forwardRef(({ onUnsavedChange }, ref) => {
                     const stubVar = recodedVars[stubVarId] || {};
                     const stubInfo = Array.isArray(stubVar.info) ? stubVar.info : (Array.isArray(t.info) ? t.info : []);
 
+                    const optionBadges = Array.isArray(t.option_badges)
+                        ? t.option_badges
+                        : (Array.isArray(t.entry?.option_badges) ? t.entry.option_badges : []);
+                    const rawMismatch = t.is_base_mismatch ?? t.result?.is_base_mismatch ?? t.entry?.result?.is_base_mismatch ?? null;
+                    let baseMismatchInfo = null;
+                    if (rawMismatch === true) {
+                        baseMismatchInfo = { hasMismatch: true, tooltip: '조합된 문항 간 응답 모수(Base)가 서로 다릅니다.' };
+                    } else if (typeof rawMismatch === 'string' && rawMismatch.trim() !== '') {
+                        baseMismatchInfo = { hasMismatch: true, tooltip: rawMismatch.trim() };
+                    } else if (rawMismatch && typeof rawMismatch === 'object' && rawMismatch.mismatch !== false && rawMismatch.is_mismatch !== false) {
+                        baseMismatchInfo = {
+                            hasMismatch: true,
+                            tooltip: String(rawMismatch.summary || rawMismatch.message || rawMismatch.detail || '조합된 문항 간 응답 모수(Base)가 서로 다릅니다.')
+                        };
+                    }
+
                     return {
                         id: t.table_id || t.id || `table_${i}`,
                         label: t.title || t.label || t.name || t.id || t.table_name,
@@ -3458,6 +3526,8 @@ const CrossAnalysisPage = forwardRef(({ onUnsavedChange }, ref) => {
                         subId: t.table_id || t.id,
                         // 표출 전용 (저장/요청에는 id 사용)
                         displayId: getSpss(t) || getSpss(stubVar) || t.table_id || t.id,
+                        optionBadges,
+                        baseMismatchInfo,
                         raw: { ...t, info: stubInfo },
                         html: t.html,
                         info: stubInfo
@@ -3471,7 +3541,9 @@ const CrossAnalysisPage = forwardRef(({ onUnsavedChange }, ref) => {
                         ...b,
                         html: formatted[idx].html,
                         raw: formatted[idx].raw,
-                        displayId: formatted[idx].displayId
+                        displayId: formatted[idx].displayId,
+                        optionBadges: formatted[idx].optionBadges,
+                        baseMismatchInfo: formatted[idx].baseMismatchInfo
                     }))
                     : formatted;
 

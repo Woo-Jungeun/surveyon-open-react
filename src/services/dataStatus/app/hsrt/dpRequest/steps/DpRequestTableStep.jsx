@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useContext, useCallback, useMemo, forwardRef, useImperativeHandle, useRef, useDeferredValue } from 'react';
-import { ChevronDown, Check, Search, X, Info, RotateCcw, RefreshCw, ArrowDown, ArrowUp, Eye, EyeOff, ClipboardList } from 'lucide-react';
+import { ChevronDown, Check, Search, X, Info, RotateCcw, RefreshCw, ArrowDown, ArrowUp, ArrowUpRight, Eye, EyeOff, ClipboardList, Trash2 } from 'lucide-react';
 import { useSelector } from 'react-redux';
 import { Popup } from '@progress/kendo-react-popup';
 import { DropDownList, MultiSelect } from '@progress/kendo-react-dropdowns';
@@ -9,6 +9,7 @@ import { loadingSpinnerContext } from "@/components/common/LoadingSpinner.jsx";
 import { modalContext } from "@/components/common/Modal.jsx";
 import useUpdateHistory from '@/hooks/useUpdateHistory';
 import DpRequestStubSettingModal from './DpRequestStubSettingModal';
+import SummaryQuickEditModal from './SummaryQuickEditModal';
 import Toast from "@/components/common/Toast";
 import BulkEditLabelsModal from "./BulkEditLabelsModal";
 import { buildDisplayNameMap } from "../../../common/spssName";
@@ -2092,6 +2093,35 @@ const TypeEditCell = React.memo(({ dataItem, onUpdate }) => {
         );
     }
 
+    if (val === 'summary') {
+        const sKind = dataItem.summary_kind || (String(dataItem.recoded_var_id || '').startsWith('summary_combo_') ? 'combo' : (dataItem.type === 'statistics' ? 'open' : 'scale'));
+        const badgeLabel = sKind === 'combo' ? '조합요약' : (sKind === 'open' ? '숫자요약' : '척도요약');
+        const badgeStyle = sKind === 'combo'
+            ? { background: 'var(--srt-primary-50, #eff6ff)', color: 'var(--srt-primary-700, #1d4ed8)', border: '1px solid var(--srt-primary-200, #bfdbfe)' }
+            : (sKind === 'open'
+                ? { background: '#ecfdf5', color: '#047857', border: '1px solid #a7f3d0' }
+                : { background: '#f5f3ff', color: '#6d28d9', border: '1px solid #ddd6fe' });
+        return (
+            <td
+                data-field="var_type"
+                data-row-id={dataItem.source_var_id}
+                style={{ textAlign: 'center', verticalAlign: 'middle', userSelect: 'none' }}
+            >
+                <span style={{
+                    display: 'inline-block',
+                    padding: '1px 7px',
+                    borderRadius: '4px',
+                    fontSize: '11px',
+                    fontWeight: 700,
+                    lineHeight: 1.35,
+                    ...badgeStyle
+                }}>
+                    {badgeLabel}
+                </span>
+            </td>
+        );
+    }
+
     const { color, displayType } = getQuestionTypeInfo(val);
 
     return (
@@ -2210,17 +2240,73 @@ const VarIdCell = React.memo(({ displayId, isHidden, syncStatus }) => (
     </td>
 ));
 
-const DetailBtnCell = React.memo(({ dataItem, onOpenModal }) => (
-    <td style={{ textAlign: 'center', verticalAlign: 'middle', padding: '0 4px' }}>
-        <button
-            type="button"
-            className="dp-stub-detail-btn"
-            onClick={() => onOpenModal(dataItem)}
-        >
-            설정
-        </button>
-    </td>
-));
+const DetailBtnCell = React.memo(({ dataItem, onOpenModal, onJumpSummaryEditor, onDeleteSummary }) => {
+    const isSummary = dataItem?.var_type === 'summary';
+    return (
+        <td style={{ textAlign: 'center', verticalAlign: 'middle', padding: '0 4px' }}>
+            <div style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: '3px' }}>
+                <button
+                    type="button"
+                    className="dp-stub-detail-btn"
+                    title={isSummary ? '요약표 즉시 편집' : '표 상세 설정'}
+                    onClick={() => onOpenModal(dataItem)}
+                >
+                    {isSummary ? '편집' : '설정'}
+                </button>
+                {isSummary && onJumpSummaryEditor && (
+                    <button
+                        type="button"
+                        title="요약표 전용 편집기로 이동"
+                        onClick={(e) => {
+                            e.stopPropagation();
+                            onJumpSummaryEditor(dataItem);
+                        }}
+                        style={{
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                            width: '20px',
+                            height: '20px',
+                            padding: 0,
+                            border: '1px solid var(--srt-primary-200, #c7d2fe)',
+                            borderRadius: '3px',
+                            background: 'var(--srt-primary-50, #eef2ff)',
+                            color: 'var(--srt-primary-700, #3730a3)',
+                            cursor: 'pointer'
+                        }}
+                    >
+                        <ArrowUpRight size={12} />
+                    </button>
+                )}
+                {isSummary && onDeleteSummary && (
+                    <button
+                        type="button"
+                        title="요약표 행 삭제 (저장 시 반영)"
+                        onClick={(e) => {
+                            e.stopPropagation();
+                            onDeleteSummary(dataItem);
+                        }}
+                        style={{
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                            width: '20px',
+                            height: '20px',
+                            padding: 0,
+                            border: '1px solid #fecaca',
+                            borderRadius: '3px',
+                            background: '#ffffff',
+                            color: '#ef4444',
+                            cursor: 'pointer'
+                        }}
+                    >
+                        <Trash2 size={11} />
+                    </button>
+                )}
+            </div>
+        </td>
+    );
+});
 
 const SortModeCell = React.memo(({ dataItem, onUpdate }) => {
     const sortMode = dataItem.sort_mode || 'none';
@@ -2356,8 +2442,39 @@ const DpRequestTableStep = forwardRef(({ onUnsavedChange, onRefresh }, ref) => {
     const rankPresetMeta = useMemo(() => buildPresetMeta(rankPresets), [rankPresets]);
 
     const [selectedStubForModal, setSelectedStubForModal] = useState(null);
+    const [selectedSummaryForQuickEdit, setSelectedSummaryForQuickEdit] = useState(null);
     const handleOpenDetailModal = useCallback((item) => {
+        if (item?.var_type === 'summary') {
+            setSelectedSummaryForQuickEdit(item);
+            return;
+        }
         setSelectedStubForModal(item);
+    }, []);
+
+    const handleDeleteSummaryStubRow = useCallback((item) => {
+        if (!item) return;
+        setStubs(prev => prev.filter(s => s._row_id !== item._row_id));
+        if (onUnsavedChange) onUnsavedChange(true);
+    }, [onUnsavedChange]);
+
+    const handleJumpToSummaryEditor = useCallback((payloadOrItem) => {
+        const item = payloadOrItem?.stubItem || payloadOrItem;
+        const resolvedKind = payloadOrItem?.summaryKind || item?.summary_kind || (
+            String(item?.recoded_var_id || '').startsWith('summary_combo_')
+                ? 'combo'
+                : (item?.type === 'statistics' ? 'open' : 'scale')
+        );
+        const resolvedRefId = payloadOrItem?.summaryRefId || item?.summary_ref_id || item?.source_var_id || item?.id || '';
+        try {
+            sessionStorage.setItem('dpSummaryJumpTarget', JSON.stringify({
+                summaryKind: resolvedKind,
+                summaryRefId: resolvedRefId,
+                stubId: item?.recoded_var_id || '',
+                ts: Date.now(),
+            }));
+        } catch { /* ignore storage errors */ }
+        setSelectedSummaryForQuickEdit(null);
+        window.dispatchEvent(new CustomEvent('dpChangeStepRequest', { detail: { targetKey: 'summary' } }));
     }, []);
 
     const history = useUpdateHistory('dp-table', { signature: computeStubsHistorySignature });
@@ -2814,11 +2931,20 @@ const DpRequestTableStep = forwardRef(({ onUnsavedChange, onRefresh }, ref) => {
                     return id;
                 };
 
+                const resolvedSummaryKind = folder.summary_kind || (
+                    String(folder.stub_id || '').startsWith('summary_combo_')
+                        ? 'combo'
+                        : (folder.type === 'statistics' ? 'open' : 'scale')
+                );
+
                 return {
                     ...folder,
                     _row_id: `row_${Date.now()}_${Math.random()}`,
-                    source_var_id: folder.id,
+                    source_var_id: folder.id || folder.summary_ref_id || folder.stub_id,
                     recoded_var_id: folder.stub_id,
+                    summary_kind: resolvedSummaryKind,
+                    summary_ref_id: folder.summary_ref_id || folder.id || folder.stub_id,
+                    is_hidden: Boolean(folder.is_hidden || hiddenIds.includes(folder.stub_id) || (folder.id && hiddenIds.includes(folder.id))),
                     var_label: folder.label || varObj.label || folder.name || folder.var_label || getFallbackLabel(folder.stub_id),
                     var_type: 'summary',
                     condition: '',
@@ -3195,11 +3321,16 @@ const DpRequestTableStep = forwardRef(({ onUnsavedChange, onRefresh }, ref) => {
                     : [];
 
                 summaryFolders.push({
+                    id: stub.id || stub.source_var_id || undefined,
                     stub_id: stub.recoded_var_id,
+                    summary_kind: stub.summary_kind || undefined,
+                    summary_ref_id: stub.summary_ref_id || stub.source_var_id || undefined,
+                    split_metric_key: stub.split_metric_key || undefined,
                     name: stub.var_label || '',
                     label: stub.var_label || '',
                     items: Array.isArray(stub.items) ? stub.items : [],
-                    banner: bannerArr
+                    banner: bannerArr,
+                    is_hidden: Boolean(stub.is_hidden)
                 });
                 continue;
             }
@@ -3423,8 +3554,15 @@ const DpRequestTableStep = forwardRef(({ onUnsavedChange, onRefresh }, ref) => {
             };
         }
 
-        // 3. 데이터맵 동기화(변수 새로고침)로 삭제 예정 표시된 스터브 ID를 delete_ids로 수집
+        // 3. 데이터맵 동기화(변수 새로고침) 삭제예정 행 + 스터브 그리드에서 제거된 기존 행(분리 요약표 부분삭제 등)을 delete_ids로 수집
+        const activeRecodedIdSet = new Set(activeStubs.map(s => String(s.recoded_var_id || '').trim()).filter(Boolean));
         const deletedIdSet = new Set();
+        originalRecodedIds.forEach(origId => {
+            const cleanOrig = String(origId || '').trim();
+            if (cleanOrig && !activeRecodedIdSet.has(cleanOrig)) {
+                deletedIdSet.add(cleanOrig);
+            }
+        });
         deletedSyncStubs.forEach(s => {
             const rid = String(s.recoded_var_id || '').trim();
             if (!rid) return;
@@ -3559,6 +3697,7 @@ const DpRequestTableStep = forwardRef(({ onUnsavedChange, onRefresh }, ref) => {
                 }
 
                 await fetchOverview(); // 저장 후 목록 최신화
+                await onRefresh?.();
                 isSuccess = true;
             } else {
                 modal.showAlert('오류', result?.message || result?.Message || '저장 처리에 실패했습니다.');
@@ -4567,8 +4706,13 @@ const DpRequestTableStep = forwardRef(({ onUnsavedChange, onRefresh }, ref) => {
     ), [handleCellUpdate]);
 
     const renderDetailBtnCell = useCallback((p) => (
-        <DetailBtnCell dataItem={p.dataItem} onOpenModal={handleOpenDetailModal} />
-    ), [handleOpenDetailModal]);
+        <DetailBtnCell
+            dataItem={p.dataItem}
+            onOpenModal={handleOpenDetailModal}
+            onJumpSummaryEditor={handleJumpToSummaryEditor}
+            onDeleteSummary={handleDeleteSummaryStubRow}
+        />
+    ), [handleOpenDetailModal, handleJumpToSummaryEditor, handleDeleteSummaryStubRow]);
 
     const renderSortHeaderCell = useCallback((props) => (
         <SortMultiSelectHeaderCell {...props} handleSortAllAsc={handleSortAllAsc} handleSortAllDesc={handleSortAllDesc} />
@@ -4770,7 +4914,7 @@ const DpRequestTableStep = forwardRef(({ onUnsavedChange, onRefresh }, ref) => {
                                     headerCell={renderVarLabelHeaderCell}
                                     cell={renderVarLabelCell}
                                 />
-                                <Column title="상세 설정" width="60px" headerClassName="k-text-center"
+                                <Column title="상세 설정" width="96px" headerClassName="k-text-center"
                                     cell={renderDetailBtnCell}
                                 />
                                 <Column field="sort_mode" title="정렬" width="65px" headerClassName="k-text-center"
@@ -4883,6 +5027,16 @@ const DpRequestTableStep = forwardRef(({ onUnsavedChange, onRefresh }, ref) => {
                         }}
                     />
                 )}
+                <SummaryQuickEditModal
+                    show={Boolean(selectedSummaryForQuickEdit)}
+                    stubItem={selectedSummaryForQuickEdit}
+                    onClose={() => setSelectedSummaryForQuickEdit(null)}
+                    onJumpToSummaryEditor={handleJumpToSummaryEditor}
+                    onSaved={async () => {
+                        await fetchOverview();
+                        await onRefresh?.();
+                    }}
+                />
                 <BulkEditLabelsModal
                     show={isBulkEditModalOpen}
                     currentInfo={filteredStubs}

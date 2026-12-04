@@ -85,6 +85,7 @@ const DpRequestPage = () => {
 
     const [currentStep, setCurrentStep] = useState(getInitialStep());
     const [contextData, setContextData] = useState(null);
+    const [summarySubTab, setSummarySubTab] = useState('scale');
 
     // URL 파라미터 변경 감지 및 동기화
     useEffect(() => {
@@ -198,7 +199,7 @@ const DpRequestPage = () => {
             case 0: return <DpRequestSettingStep ref={step1Ref} onUnsavedChange={(v) => markUnsaved('table', v)} />;
             case 1: return <DpRequestBannerStep ref={step2Ref} onUnsavedChange={(v) => markUnsaved('banner', v)} />;
             case 2: return <DpRequestTableStep ref={step3Ref} onUnsavedChange={(v) => markUnsaved('recoded', v)} onRefresh={fetchContext} />;
-            case 3: return <DpRequestSummaryStep ref={step4Ref} onUnsavedChange={(v) => markUnsaved('summary', v)} />;
+            case 3: return <DpRequestSummaryStep ref={step4Ref} onUnsavedChange={(v) => markUnsaved('summary', v)} onRefresh={fetchContext} onSubTabChange={setSummarySubTab} />;
             case 4: return <DpRequestDetailStep ref={step5Ref} onUnsavedChange={(v) => markUnsaved('order', v)} />;
             default: return <DpRequestSettingStep />;
         }
@@ -364,23 +365,25 @@ const DpRequestPage = () => {
                             </button>
                         </>
                     )}
-                    <button
-                        className="data-header-btn data-header-btn-primary"
-                        onClick={async () => {
-                            const currentRef = currentStep === 0 ? step1Ref : currentStep === 1 ? step2Ref : currentStep === 2 ? step3Ref : currentStep === 3 ? step4Ref : currentStep === 4 ? step5Ref : null;
-                            if (currentRef?.current?.save) {
-                                const res = await currentRef.current.save();
+                    {!(currentStep === 3 && summarySubTab === 'combo') && (
+                        <button
+                            className="data-header-btn data-header-btn-primary"
+                            onClick={async () => {
+                                const currentRef = currentStep === 0 ? step1Ref : currentStep === 1 ? step2Ref : currentStep === 2 ? step3Ref : currentStep === 3 ? step4Ref : currentStep === 4 ? step5Ref : null;
+                                if (currentRef?.current?.save) {
+                                    const res = await currentRef.current.save();
 
-                                if (res !== false) {
-                                    // 저장 성공 시 컨텍스트 데이터 최신화 (완료 상태 및 카운트 갱신)
-                                    await fetchContext();
+                                    if (res !== false) {
+                                        // 저장 성공 시 컨텍스트 데이터 최신화 (완료 상태 및 카운트 갱신)
+                                        await fetchContext();
+                                    }
                                 }
-                            }
-                        }}
-                    >
-                        <Save size={16} />
-                        <span>저장</span>
-                    </button>
+                            }}
+                        >
+                            <Save size={16} />
+                            <span>저장</span>
+                        </button>
+                    )}
 
                 </div>
             </DataHeader>
