@@ -1177,20 +1177,25 @@ const CrossTableGrid = React.memo(({ dataItem, showN, showPct, decimalN, decimal
                     {rows.map((row, rowIndex) => {
                         // Find matching info item
                         const infoItem = dataItem?.raw?.info?.find(item => item.label === row.label || item.key === row.key) || {};
-                        const customColor = infoItem.color;
-                        const customLine = infoItem.line;
+                        const isBaseRow = String(row.row_role ?? "").toLowerCase() === "base";
+                        const isGroupRow = String(row.row_role ?? "").toLowerCase() === "group";
+                        const groupFallbackBg = isGroupRow
+                            ? (Number(row.tier) === 2 ? '#f8fafc' : '#f1f5f9')
+                            : undefined;
+                        const customColor = infoItem.color || row.color || groupFallbackBg;
+                        const customLine = infoItem.line || row.line;
 
                         // 이전 행이 커스텀 구분선을 가졌는지 확인 (중복 테두리 방지)
                         let prevHasCustomLine = false;
                         if (rowIndex > 0) {
                             const prevRow = rows[rowIndex - 1];
                             const prevInfoItem = dataItem?.raw?.info?.find(item => item.label === prevRow.label || item.key === prevRow.key) || {};
-                            if (prevInfoItem.line && prevInfoItem.line !== 'none') {
+                            const prevLine = prevInfoItem.line || prevRow?.line;
+                            if (prevLine && prevLine !== 'none') {
                                 prevHasCustomLine = true;
                             }
                         }
 
-                        const isBaseRow = String(row.row_role ?? "").toLowerCase() === "base";
                         const isSectionAgg = ['top', 'bottom', 'mean', 'std'].some(role => String(row.row_role ?? "").toLowerCase().includes(role));
 
                         const defaultRowBg = (rowIndex % 2 === 1 ? (uiSettings?.theme_bg_alt || uiSettings?.theme_stripe || '#fafafa') : (uiSettings?.theme_bg || '#fff'));
@@ -1253,6 +1258,7 @@ const CrossTableGrid = React.memo(({ dataItem, showN, showPct, decimalN, decimal
                                         padding: '2px 8px',
                                         paddingLeft: row.indent ? '24px' : '8px',
                                         fontSize: uiSettings?.font_size ? `${uiSettings.font_size}px` : '12px',
+                                        fontWeight: (isBaseRow || isGroupRow) ? 700 : undefined,
                                         textAlign: 'center'
                                     }}>{row.label}</div>
                                 </td>
@@ -1260,12 +1266,15 @@ const CrossTableGrid = React.memo(({ dataItem, showN, showPct, decimalN, decimal
                                     const cell = row.cells?.[col.key] || resultData.data?.[row.key]?.[col.key];
                                     if (!cell || cell.is_na === true || cell.cell_type === 'na' || (typeof cell !== 'object' && cell === '')) return <td key={col.key} style={{ borderTop: topBorderAttr, borderLeft: i > 0 ? gridBorder : 'none', padding: '2px 8px', textAlign: 'right', color: uiSettings?.theme_text_muted || '#cbd5e1' }}>-</td>;
 
-                                    let valN = cell.count ?? cell.n ?? null;
-                                    let valP = cell.percent ?? cell.pct ?? null;
-                                    let singleVal = (valN === null && valP === null) ? cell.value ?? cell : null;
+                                    const isExplicitStatCell = String(cell.cell_type ?? "").toLowerCase() === 'stat' || String(row.row_role ?? "").toLowerCase() === 'stat';
+                                    let valN = isExplicitStatCell ? null : (cell.count ?? cell.n ?? null);
+                                    let valP = isExplicitStatCell ? null : (cell.percent ?? cell.pct ?? null);
+                                    let singleVal = isExplicitStatCell
+                                        ? (cell.value ?? null)
+                                        : ((valN === null && valP === null) ? (cell.value ?? cell) : null);
                                     const isZeroProtected = cell.protect_zero_value === true;
 
-                                    const isBaseCell = cell.is_base || isBaseRow || String(cell.cell_type ?? "").toLowerCase() === "base";
+                                    const isBaseCell = !isExplicitStatCell && (cell.is_base || isBaseRow || String(cell.cell_type ?? "").toLowerCase() === "base");
 
                                     let formattedSingleVal = singleVal;
                                     const cellPostfix = cell.postfix ?? row.postfix ?? infoItem.postfix ?? '';
@@ -1296,7 +1305,7 @@ const CrossTableGrid = React.memo(({ dataItem, showN, showPct, decimalN, decimal
                                             {valN !== null && (showN || isBaseCell) && (
                                                 <div style={{
                                                     fontSize: uiSettings?.font_size ? `${uiSettings.font_size}px` : '12px',
-                                                    fontWeight: 500,
+                                                    fontWeight: isGroupRow ? 700 : 500,
                                                     color: uiSettings?.theme_text || 'inherit'
                                                 }}>
                                                     {isBaseCell ? (row.prefix || infoItem.prefix || '') : ''}
@@ -1307,6 +1316,7 @@ const CrossTableGrid = React.memo(({ dataItem, showN, showPct, decimalN, decimal
                                             {valP !== null && showPct && !isBaseCell && (
                                                 <div style={{
                                                     fontSize: '11px',
+                                                    fontWeight: isGroupRow ? 600 : undefined,
                                                     color: uiSettings?.theme_text_muted || '#64748b',
                                                     marginTop: '-2px'
                                                 }}>{formatPercentValue(valP, effectivePolicy)}%</div>

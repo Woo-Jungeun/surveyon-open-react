@@ -1,5 +1,12 @@
 import React, { useMemo, useState, useRef, useEffect } from 'react';
+import { DropDownList } from '@progress/kendo-react-dropdowns';
 import { Check, ChevronDown, ChevronUp, AlertTriangle, Search, X } from 'lucide-react';
+
+const MERGE_MODE_OPTIONS = [
+    { value: 'response_base', text: '중복응답 포함 응답수 Base (행 합계 100%)' },
+    { value: 'respondent_sum', text: '응답자 Base · 중복응답 합산 (%)' },
+    { value: 'respondent_net', text: '응답자 Base · 중복제거 Net (%)' },
+];
 
 export const FAMILY_META = {
     scale: { label: '척도', cls: 'scale', badgeBg: '#f0fdf4', badgeBorder: '#dcfce7', badgeText: '#15803d' },
@@ -49,6 +56,8 @@ const SPLIT_METRIC_NAME_MAP = {
     max: '최댓값',
     valid_n: '사례수(N)',
     n: '사례수(N)',
+    merge: '비교합산',
+    col_merge: '비교합산',
     diff: '비교차이',
     ratio: '전환비율',
     conversion_ratio: '전환비율',
@@ -358,6 +367,120 @@ export const COMBO_SHARED_CSS = `
     background: color-mix(in srgb, var(--srt-primary-50, #eff6ff) 35%, #ffffff);
     font-weight: 600;
 }
+.srt-combo-preview-table tr.is-group-tier1 td {
+    background: #f1f5f9;
+    font-weight: 700;
+    color: #0f172a;
+}
+.srt-combo-preview-table tr.is-group-tier2 td {
+    background: #f8fafc;
+    font-weight: 700;
+    color: #1e293b;
+}
+.srt-combo-preview-table tr.has-thick-top td {
+    border-top: 1.5px solid #94a3b8;
+}
+.srt-combo-ddl.k-dropdownlist {
+    width: 100% !important;
+    height: 30px !important;
+    min-height: 30px !important;
+    border-radius: 6px !important;
+    border: 1px solid #cbd5e1 !important;
+    background: #ffffff !important;
+    font-size: 12px !important;
+    font-weight: 500 !important;
+    color: #0f172a !important;
+    box-shadow: none !important;
+    outline: none !important;
+    cursor: pointer !important;
+    user-select: none !important;
+    -webkit-user-select: none !important;
+    caret-color: transparent !important;
+}
+.srt-combo-ddl.k-dropdownlist *,
+.srt-combo-ddl-popup * {
+    user-select: none !important;
+    -webkit-user-select: none !important;
+    caret-color: transparent !important;
+    outline: none !important;
+    cursor: pointer !important;
+}
+.srt-combo-ddl.k-dropdownlist:hover,
+.srt-combo-ddl.k-dropdownlist.k-focus,
+.srt-combo-ddl.k-dropdownlist:focus-within {
+    border-color: var(--srt-primary-400, #60a5fa) !important;
+}
+.srt-combo-ddl.k-dropdownlist > .k-input-inner,
+.srt-combo-ddl.k-dropdownlist .k-input-inner {
+    padding: 0 2px 0 9px !important;
+    font-size: 12px !important;
+}
+.srt-combo-ddl.k-dropdownlist > .k-input-inner > .k-input-value-text,
+.srt-combo-ddl.k-dropdownlist .k-input-value-text {
+    font-size: 12px !important;
+    font-weight: 500 !important;
+    color: #0f172a !important;
+}
+html body .srt-combo-ddl.k-dropdownlist.k-picker > button,
+html body .srt-combo-ddl.k-dropdownlist .k-input-button,
+html[data-srt-brand] body .srt-combo-ddl.k-dropdownlist.k-picker > button,
+html[data-srt-brand] body .srt-combo-ddl.k-dropdownlist .k-input-button {
+    width: 28px !important;
+    min-width: 28px !important;
+    height: 100% !important;
+    background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='%2364748b' stroke-width='2.3' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E") no-repeat center !important;
+    -webkit-mask: none !important;
+    mask: none !important;
+    border: none !important;
+    box-shadow: none !important;
+    opacity: 1 !important;
+    visibility: visible !important;
+    flex-shrink: 0 !important;
+}
+html body .srt-combo-ddl.k-dropdownlist .k-input-button > * {
+    display: none !important;
+}
+.k-animation-container.srt-combo-ddl-popup,
+.k-animation-container:has(.srt-combo-ddl-popup) {
+    z-index: 10060 !important;
+    border: none !important;
+    box-shadow: none !important;
+    background: transparent !important;
+}
+.k-animation-container > .srt-combo-ddl-popup.k-popup,
+.srt-combo-ddl-popup.k-popup {
+    border-radius: 7px !important;
+    border: 1px solid var(--srt-primary-300, #93c5fd) !important;
+    background: #ffffff !important;
+    box-shadow: 0 8px 20px rgba(15, 23, 42, 0.12), 0 2px 6px rgba(15, 23, 42, 0.05) !important;
+    padding: 3px !important;
+    overflow: hidden !important;
+}
+.srt-combo-ddl-popup .k-list,
+.srt-combo-ddl-popup .k-list-content,
+.srt-combo-ddl-popup .k-list-ul {
+    border: none !important;
+    background: transparent !important;
+    box-shadow: none !important;
+}
+.srt-combo-ddl-popup .k-list-item {
+    font-size: 12px !important;
+    min-height: 28px !important;
+    padding: 5px 9px !important;
+    border-radius: 5px !important;
+    color: #1e293b !important;
+}
+.srt-combo-ddl-popup .k-list-item:hover,
+.srt-combo-ddl-popup .k-item.k-state-hover {
+    background: var(--srt-primary-50, #eff6ff) !important;
+    color: var(--srt-primary-700, #1d4ed8) !important;
+}
+.srt-combo-ddl-popup .k-list-item.k-selected,
+.srt-combo-ddl-popup .k-item.k-state-selected {
+    background: var(--srt-primary-100, #dbeafe) !important;
+    color: var(--srt-primary-800, #1e40af) !important;
+    font-weight: 700 !important;
+}
 `;
 
 /** 전역 common.css의 input[type=checkbox] 숨김 규칙 영향을 받지 않는 브랜드 테마 체크박스 */
@@ -512,6 +635,7 @@ export function createDefaultComboSpec(defaultBannerId = '') {
             single_ranks: [],
             include_weighted_score: true,
             rank_weights: buildDefaultRankWeights(3),
+            preserve_group_subtotals: true,
             multi_var_mode: 'auto',
             column_group_order: 'by_question',
             include_diff: false,
@@ -532,6 +656,8 @@ export function createDefaultComboSpec(defaultBannerId = '') {
         choice_options: {
             include_base_responses: true,
             preserve_group_subtotals: true,
+            include_merge: false,
+            merge_mode: 'response_base',
             include_diff: false,
             reverse_diff_order: false,
             diff_compare_mode: 'sequential',
@@ -582,6 +708,7 @@ export function normalizeComboSpec(rawSpec, defaultBannerId = '') {
         rank_options: {
             ...base.rank_options,
             ...(rawSpec.rank_options || {}),
+            preserve_group_subtotals: rawSpec.rank_options?.preserve_group_subtotals !== false,
             cumulative_ranks: Array.isArray(rawSpec.rank_options?.cumulative_ranks)
                 ? [...rawSpec.rank_options.cumulative_ranks]
                 : base.rank_options.cumulative_ranks,
@@ -599,6 +726,11 @@ export function normalizeComboSpec(rawSpec, defaultBannerId = '') {
         choice_options: {
             ...base.choice_options,
             ...(rawSpec.choice_options || {}),
+            preserve_group_subtotals: rawSpec.choice_options?.preserve_group_subtotals !== false,
+            include_merge: Boolean(rawSpec.choice_options?.include_merge),
+            merge_mode: ['response_base', 'respondent_sum', 'respondent_net'].includes(rawSpec.choice_options?.merge_mode)
+                ? rawSpec.choice_options.merge_mode
+                : 'response_base',
         },
     };
 }
@@ -616,7 +748,14 @@ export function applySourceVarSelectionToSpec(prevSpec, nextVarIds, sourceVarMap
     }
 
     const firstVar = selectedVars[0];
-    const detectedFamily = opts.forcedFamily || firstVar.question_family || prevSpec.question_family || 'choice';
+    const inferDetectedFamily = () => {
+        if (opts.forcedFamily) return opts.forcedFamily;
+        if (selectedVars.every(v => v.question_family === 'rank')) return 'rank';
+        if (selectedVars.every(v => v.question_family === 'numeric')) return 'numeric';
+        if (selectedVars.every(v => v.question_family === 'scale')) return 'scale';
+        return 'choice';
+    };
+    const detectedFamily = inferDetectedFamily();
     const familyChanged = detectedFamily !== prevSpec.question_family || prevIds.length === 0;
 
     let nextLayoutMode = prevSpec.layout_mode || 'by_banner';
@@ -631,8 +770,11 @@ export function applySourceVarSelectionToSpec(prevSpec, nextVarIds, sourceVarMap
     let nextChoiceOptions = { ...prevSpec.choice_options };
 
     if (detectedFamily === 'scale') {
-        const sMin = firstVar.scale_min ?? (Array.isArray(firstVar.options) && firstVar.options.length > 0 ? Number(firstVar.options[0]?.value ?? 1) : 1);
-        const sMax = firstVar.scale_max ?? (Array.isArray(firstVar.options) && firstVar.options.length > 0 ? Number(firstVar.options[firstVar.options.length - 1]?.value ?? firstVar.options.length) : 5);
+        const numericScaleOpts = Array.isArray(firstVar.options)
+            ? firstVar.options.filter(o => o && o.value !== null && o.value !== undefined && !String(o.key ?? '').startsWith('grp:') && !String(o.key ?? '').startsWith('grp_'))
+            : [];
+        const sMin = firstVar.scale_min ?? (numericScaleOpts.length > 0 ? Number(numericScaleOpts[0]?.value ?? 1) : 1);
+        const sMax = firstVar.scale_max ?? (numericScaleOpts.length > 0 ? Number(numericScaleOpts[numericScaleOpts.length - 1]?.value ?? numericScaleOpts.length) : 5);
         const isRev = Boolean(firstVar.reverse);
 
         if (familyChanged || nextScaleOptions.scale_min !== sMin || nextScaleOptions.scale_max !== sMax) {
@@ -687,8 +829,12 @@ export function applySourceVarSelectionToSpec(prevSpec, nextVarIds, sourceVarMap
         if (cleanIds.length >= 2 && prevIds.length < 2) {
             nextChoiceOptions.include_diff = true;
         } else if (cleanIds.length < 2) {
+            nextChoiceOptions.include_merge = false;
             nextChoiceOptions.include_diff = false;
             nextChoiceOptions.include_conversion_ratio = false;
+            if (!nextChoiceOptions.include_base_responses) {
+                nextChoiceOptions.include_base_responses = true;
+            }
         }
         if (!nextChoiceOptions.diff_reference_var_id || !cleanIds.includes(nextChoiceOptions.diff_reference_var_id)) {
             nextChoiceOptions.diff_reference_var_id = cleanIds[0] || null;
@@ -781,11 +927,11 @@ export function validateComboSpec(spec) {
         }
     } else if (fam === 'choice') {
         const co = spec.choice_options || {};
-        if (!co.include_base_responses && !co.include_diff && !co.include_conversion_ratio) {
+        if (!co.include_base_responses && !co.include_merge && !co.include_diff && !co.include_conversion_ratio) {
             return {
                 valid: false,
                 scaleOverlapError: null,
-                message: '선택형 요약 출력 항목(기본 응답, 비교차이, 전환비율 중 하나)을 최소 1개 이상 선택해주세요.',
+                message: '선택형 요약 출력 항목(기본 응답, 비교합산, 비교차이, 전환비율 중 하나)을 최소 1개 이상 선택해주세요.',
             };
         }
     }
@@ -942,15 +1088,17 @@ export const ComboPreviewTable = React.memo(({ tableResult, displayPolicy = { sh
             return <span style={{ fontSize: '12px', color: '#94a3b8' }}>-</span>;
         }
 
+        const isGroup = row.row_role === 'group';
+
         return (
             <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', lineHeight: 1.25 }}>
                 {showPct && (
-                    <span style={{ fontSize: '12px', fontWeight: 600, color: '#1e293b' }}>
+                    <span style={{ fontSize: '12px', fontWeight: isGroup ? 700 : 600, color: isGroup ? '#0f172a' : '#1e293b' }}>
                         {Number(pct).toFixed(1)}%
                     </span>
                 )}
                 {showN && (
-                    <span style={{ fontSize: '11px', color: '#64748b' }}>
+                    <span style={{ fontSize: '11px', fontWeight: isGroup ? 600 : 400, color: '#64748b' }}>
                         ({Math.round(Number(cnt)).toLocaleString()})
                     </span>
                 )}
@@ -1005,7 +1153,13 @@ export const ComboPreviewTable = React.memo(({ tableResult, displayPolicy = { sh
                     {rows.map((row, rIdx) => {
                         const isBase = row.row_role === 'base' || row.type === 'base';
                         const isStat = row.row_role === 'stat';
-                        const trClass = isBase ? 'is-base-row' : (isStat ? 'is-stat-row' : '');
+                        const isGroup = row.row_role === 'group';
+                        const groupCls = isGroup ? (Number(row.tier) === 2 ? 'is-group-tier2' : 'is-group-tier1') : '';
+                        const thickTopCls = (row.line === 'thick' || row.line === 'double') ? 'has-thick-top' : '';
+                        const trClass = [
+                            isBase ? 'is-base-row' : (isStat ? 'is-stat-row' : groupCls),
+                            thickTopCls,
+                        ].filter(Boolean).join(' ');
                         return (
                             <tr key={row.key || `r_${rIdx}`} className={trClass}>
                                 {showRowL3 && rowSpansL3[rIdx] && (
@@ -1019,7 +1173,7 @@ export const ComboPreviewTable = React.memo(({ tableResult, displayPolicy = { sh
                                     </td>
                                 )}
                                 <td style={{
-                                    fontWeight: (isBase || isStat || row.row_role === 'group') ? 700 : 500,
+                                    fontWeight: (isBase || isStat || isGroup) ? 700 : 500,
                                     whiteSpace: 'nowrap',
                                     background: isBase ? '#f8fafc' : undefined
                                 }}>
@@ -1133,9 +1287,43 @@ export const ComboConfigCenterPanel = ({
         return Array.from(seen.values());
     }, [previewTables]);
 
+    const so = spec.scale_options || {};
+    const ro = spec.rank_options || {};
+    const no = spec.numeric_options || {};
+    const co = spec.choice_options || {};
+
+    const { mergeFormulaText, diffFormulaText, reverseDiffFormulaText } = useMemo(() => {
+        const codes = selectedVars.map(v => v.spss_name || v.id);
+        let mergeText = 'A + B';
+        if (codes.length === 2 || codes.length === 3) {
+            mergeText = codes.join(' + ');
+        } else if (codes.length >= 4) {
+            mergeText = `${codes[0]} + ${codes[1]} 외 ${codes.length - 2}`;
+        }
+
+        let fwdDiff = 'B - A';
+        let revDiff = 'A - B';
+        if (codes.length === 2) {
+            fwdDiff = `${codes[1]} - ${codes[0]}`;
+            revDiff = `${codes[0]} - ${codes[1]}`;
+        } else if (codes.length >= 3) {
+            fwdDiff = `${codes[1]} - ${codes[0]} 외`;
+            revDiff = `${codes[0]} - ${codes[1]} 외`;
+        }
+        return {
+            mergeFormulaText: mergeText,
+            diffFormulaText: co.reverse_diff_order ? revDiff : fwdDiff,
+            reverseDiffFormulaText: revDiff,
+        };
+    }, [selectedVars, co.reverse_diff_order]);
+
     const stubOverrideFields = useMemo(() => {
         const items = [];
         const seen = new Set();
+
+        const showGroupSubtotals = spec.question_family === 'choice'
+            ? co.preserve_group_subtotals !== false
+            : (spec.question_family === 'rank' ? ro.preserve_group_subtotals !== false : false);
 
         selectedVars.forEach(v => {
             if (!seen.has(v.id)) {
@@ -1148,12 +1336,17 @@ export const ComboConfigCenterPanel = ({
             }
             if (Array.isArray(v.options)) {
                 v.options.forEach(opt => {
+                    const rawOptKey = String(opt.key ?? opt.value ?? '');
+                    const isGroupOpt = rawOptKey.startsWith('grp:') || rawOptKey.startsWith('grp_');
+                    if (isGroupOpt && !showGroupSubtotals) {
+                        return;
+                    }
                     const optKey = `opt:${opt.key ?? opt.value}`;
                     if (!seen.has(optKey)) {
                         seen.add(optKey);
                         items.push({
                             key: optKey,
-                            badge: `보기 ${opt.key ?? opt.value}`,
+                            badge: isGroupOpt ? '그룹소계' : `보기 ${opt.key ?? opt.value}`,
                             original: opt.label || String(opt.value ?? ''),
                         });
                     }
@@ -1161,16 +1354,44 @@ export const ComboConfigCenterPanel = ({
             }
         });
 
+        if (spec.question_family === 'choice' && spec.layout_mode === 'by_banner' && selectedVars.length >= 2) {
+            if (co.include_merge && !seen.has('metric:merge')) {
+                seen.add('metric:merge');
+                items.push({
+                    key: 'metric:merge',
+                    badge: '구분',
+                    original: `비교합산 (${mergeFormulaText})`,
+                });
+            }
+            if (co.include_diff && !seen.has('metric:diff')) {
+                seen.add('metric:diff');
+                items.push({
+                    key: 'metric:diff',
+                    badge: '구분',
+                    original: `비교차이 (${diffFormulaText})`,
+                });
+            }
+            if (co.include_conversion_ratio && !seen.has('metric:ratio')) {
+                seen.add('metric:ratio');
+                items.push({
+                    key: 'metric:ratio',
+                    badge: '구분',
+                    original: '전환비율 (B ÷ A %)',
+                });
+            }
+        }
+
         (previewTables || []).forEach(tbl => {
             const rows = tbl?.entry?.result?.rows || [];
             rows.forEach(r => {
                 if (!r || r.row_role === 'base' || r.type === 'base') return;
+                if (r.row_role === 'group' && !showGroupSubtotals) return;
                 const candKey = r.override_key || (r.row_role === 'stat' && r.stat_type ? `metric:${r.stat_type}` : null);
                 if (candKey && !seen.has(candKey)) {
                     seen.add(candKey);
                     items.push({
                         key: candKey,
-                        badge: r.row_role === 'stat' ? '지표' : '행',
+                        badge: r.row_role === 'group' ? '그룹소계' : (r.row_role === 'stat' ? '지표' : '행'),
                         original: r.original_label || r.label || candKey,
                     });
                 }
@@ -1178,7 +1399,19 @@ export const ComboConfigCenterPanel = ({
         });
 
         return items;
-    }, [selectedVars, previewTables]);
+    }, [
+        selectedVars,
+        previewTables,
+        spec.question_family,
+        spec.layout_mode,
+        co.preserve_group_subtotals,
+        co.include_merge,
+        co.include_diff,
+        co.include_conversion_ratio,
+        ro.preserve_group_subtotals,
+        mergeFormulaText,
+        diffFormulaText,
+    ]);
 
     const splitMetricKeys = useMemo(() => {
         const list = [];
@@ -1245,10 +1478,21 @@ export const ComboConfigCenterPanel = ({
         updateFamilyOption('rank_options', { [field]: next });
     };
 
-    const so = spec.scale_options || {};
-    const ro = spec.rank_options || {};
-    const no = spec.numeric_options || {};
-    const co = spec.choice_options || {};
+    const updateChoiceOption = (patch) => {
+        onChangeSpec(prev => {
+            const nextCo = {
+                ...(prev.choice_options || {}),
+                ...patch,
+            };
+            if (!nextCo.include_base_responses && !nextCo.include_merge && !nextCo.include_diff && !nextCo.include_conversion_ratio) {
+                nextCo.include_base_responses = true;
+            }
+            return {
+                ...prev,
+                choice_options: nextCo,
+            };
+        });
+    };
 
     const autoTitleHint = previewTables?.[0]?.title || previewTables?.[0]?.entry?.table_name || '';
 
@@ -1360,20 +1604,7 @@ export const ComboConfigCenterPanel = ({
                                                 ? selectedBannerItems[0].text
                                                 : `${selectedBannerItems[0].text} 외 ${selectedBannerItems.length - 1}개`}
                                     </span>
-                                    <div style={{ display: 'inline-flex', alignItems: 'center', gap: '5px', flexShrink: 0 }}>
-                                        {selectedBannerItems.length > 0 && (
-                                            <span style={{
-                                                fontSize: '10.5px',
-                                                fontWeight: 700,
-                                                padding: '1px 6px',
-                                                borderRadius: '999px',
-                                                background: 'var(--srt-primary-50, #eff6ff)',
-                                                color: 'var(--srt-primary-700, #1d4ed8)',
-                                                border: '1px solid var(--srt-primary-200, #bfdbfe)',
-                                            }}>
-                                                {selectedBannerItems.length}개
-                                            </span>
-                                        )}
+                                    <div style={{ display: 'inline-flex', alignItems: 'center', flexShrink: 0 }}>
                                         {isBannerDropdownOpen ? <ChevronUp size={14} color="#64748b" /> : <ChevronDown size={14} color="#64748b" />}
                                     </div>
                                 </button>
@@ -1806,6 +2037,17 @@ export const ComboConfigCenterPanel = ({
                             )}
                         </div>
 
+                        <div style={{ borderTop: '1px dashed #e2e8f0', paddingTop: '9px', display: 'flex', flexDirection: 'column', gap: '4px' }}>
+                            <ComboCheckbox
+                                checked={ro.preserve_group_subtotals !== false}
+                                onChange={(checked) => updateFamilyOption('rank_options', { preserve_group_subtotals: checked })}
+                                label="그룹소계 유지"
+                            />
+                            <div style={{ paddingLeft: '24px', fontSize: '11px', color: '#64748b', lineHeight: 1.4 }}>
+                                원천 순위 문항 스터브에 보기그룹이 설정된 경우, 그룹소계 행(단일·중복 제거 누적 순위·가중점수)을 함께 표시합니다.
+                            </div>
+                        </div>
+
                         {(spec.source_var_ids || []).length >= 2 && (
                             <div style={{ borderTop: '1px dashed #e2e8f0', paddingTop: '8px', display: 'flex', flexDirection: 'column', gap: '8px' }}>
                                 <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '6px' }}>
@@ -1943,28 +2185,63 @@ export const ComboConfigCenterPanel = ({
                     <div style={{ display: 'flex', flexDirection: 'column', gap: '9px' }}>
                         <ComboCheckbox
                             checked={Boolean(co.include_base_responses)}
-                            onChange={(checked) => updateFamilyOption('choice_options', { include_base_responses: checked })}
+                            onChange={(checked) => updateChoiceOption({ include_base_responses: checked })}
                             label="기본 응답 결과 (N, %) 포함"
                         />
                         <ComboCheckbox
-                            checked={Boolean(co.preserve_group_subtotals)}
-                            onChange={(checked) => updateFamilyOption('choice_options', { preserve_group_subtotals: checked })}
+                            checked={co.preserve_group_subtotals !== false}
+                            onChange={(checked) => updateChoiceOption({ preserve_group_subtotals: checked })}
                             label="그룹소계 유지"
                         />
 
                         {(spec.source_var_ids || []).length >= 2 && (
                             <div style={{ borderTop: '1px dashed #e2e8f0', paddingTop: '8px', display: 'flex', flexDirection: 'column', gap: '9px' }}>
+                                {/* 비교합산 (A2 + A2_n2) — 비교차이 바로 상단 배치 */}
+                                <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
+                                    <ComboCheckbox
+                                        checked={Boolean(co.include_merge)}
+                                        onChange={(checked) => updateChoiceOption({
+                                            include_merge: checked,
+                                            merge_mode: co.merge_mode || 'response_base',
+                                        })}
+                                        label={`비교합산 (${mergeFormulaText})`}
+                                    />
+                                    {co.include_merge && (
+                                        <div style={{ paddingLeft: '24px' }}>
+                                            <DropDownList
+                                                className="k-dropdown-solid srt-combo-ddl"
+                                                popupSettings={{ className: 'srt-combo-ddl-popup', animate: false }}
+                                                data={MERGE_MODE_OPTIONS}
+                                                textField="text"
+                                                dataItemKey="value"
+                                                value={MERGE_MODE_OPTIONS.find(o => o.value === (co.merge_mode || 'response_base')) || MERGE_MODE_OPTIONS[0]}
+                                                onClose={() => {
+                                                    setTimeout(() => {
+                                                        if (document.activeElement instanceof HTMLElement && document.activeElement.closest('.srt-combo-ddl')) {
+                                                            document.activeElement.blur();
+                                                        }
+                                                    }, 0);
+                                                }}
+                                                onChange={(e) => {
+                                                    const nextVal = e?.value?.value;
+                                                    if (nextVal) updateChoiceOption({ merge_mode: nextVal });
+                                                }}
+                                            />
+                                        </div>
+                                    )}
+                                </div>
+
                                 <div style={{ display: 'flex', alignItems: 'center', gap: '14px', flexWrap: 'wrap' }}>
                                     <ComboCheckbox
                                         checked={Boolean(co.include_diff)}
-                                        onChange={(checked) => updateFamilyOption('choice_options', { include_diff: checked })}
-                                        label="비교차이 (B - A)"
+                                        onChange={(checked) => updateChoiceOption({ include_diff: checked })}
+                                        label={`비교차이 (${diffFormulaText})`}
                                     />
                                     {co.include_diff && (
                                         <ComboCheckbox
                                             checked={Boolean(co.reverse_diff_order)}
-                                            onChange={(checked) => updateFamilyOption('choice_options', { reverse_diff_order: checked })}
-                                            label="순서 반전 (A - B)"
+                                            onChange={(checked) => updateChoiceOption({ reverse_diff_order: checked })}
+                                            label={`순서 반전 (${reverseDiffFormulaText})`}
                                             subColor="#475569"
                                             fontWeight={500}
                                         />
@@ -1977,14 +2254,14 @@ export const ComboConfigCenterPanel = ({
                                             <button
                                                 type="button"
                                                 className={`srt-combo-pill ${(co.diff_compare_mode || 'sequential') === 'sequential' ? 'active' : ''}`}
-                                                onClick={() => updateFamilyOption('choice_options', { diff_compare_mode: 'sequential' })}
+                                                onClick={() => updateChoiceOption({ diff_compare_mode: 'sequential' })}
                                             >
                                                 앞 문항 대비 순차 비교
                                             </button>
                                             <button
                                                 type="button"
                                                 className={`srt-combo-pill ${co.diff_compare_mode === 'reference' ? 'active' : ''}`}
-                                                onClick={() => updateFamilyOption('choice_options', {
+                                                onClick={() => updateChoiceOption({
                                                     diff_compare_mode: 'reference',
                                                     diff_reference_var_id: co.diff_reference_var_id || spec.source_var_ids[0]
                                                 })}
@@ -1992,25 +2269,41 @@ export const ComboConfigCenterPanel = ({
                                                 기준 문항 고정
                                             </button>
                                         </div>
-                                        {co.diff_compare_mode === 'reference' && (
-                                            <select
-                                                value={co.diff_reference_var_id || spec.source_var_ids[0] || ''}
-                                                onChange={(e) => updateFamilyOption('choice_options', { diff_reference_var_id: e.target.value })}
-                                                style={{ height: '28px', borderRadius: '4px', border: '1px solid #cbd5e1', fontSize: '12px', padding: '0 6px', background: '#ffffff' }}
-                                            >
-                                                {selectedVars.map(v => (
-                                                    <option key={v.id} value={v.id}>
-                                                        기준: {v.spss_name || v.id} ({v.label})
-                                                    </option>
-                                                ))}
-                                            </select>
-                                        )}
+                                        {co.diff_compare_mode === 'reference' && (() => {
+                                            const refVarOptions = selectedVars.map(v => ({
+                                                value: v.id,
+                                                text: `기준: ${v.spss_name || v.id} (${v.label})`,
+                                            }));
+                                            const activeRefVal = co.diff_reference_var_id || spec.source_var_ids[0] || '';
+                                            const selectedRefItem = refVarOptions.find(o => o.value === activeRefVal) || refVarOptions[0] || null;
+                                            return (
+                                                <DropDownList
+                                                    className="k-dropdown-solid srt-combo-ddl"
+                                                    popupSettings={{ className: 'srt-combo-ddl-popup', animate: false }}
+                                                    data={refVarOptions}
+                                                    textField="text"
+                                                    dataItemKey="value"
+                                                    value={selectedRefItem}
+                                                    onClose={() => {
+                                                        setTimeout(() => {
+                                                            if (document.activeElement instanceof HTMLElement && document.activeElement.closest('.srt-combo-ddl')) {
+                                                                document.activeElement.blur();
+                                                            }
+                                                        }, 0);
+                                                    }}
+                                                    onChange={(e) => {
+                                                        const nextVal = e?.value?.value;
+                                                        if (nextVal) updateChoiceOption({ diff_reference_var_id: nextVal });
+                                                    }}
+                                                />
+                                            );
+                                        })()}
                                     </div>
                                 )}
 
                                 <ComboCheckbox
                                     checked={Boolean(co.include_conversion_ratio)}
-                                    onChange={(checked) => updateFamilyOption('choice_options', { include_conversion_ratio: checked })}
+                                    onChange={(checked) => updateChoiceOption({ include_conversion_ratio: checked })}
                                     label="전환비율 (B ÷ A %)"
                                 />
                             </div>

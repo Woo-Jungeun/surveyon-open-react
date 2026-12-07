@@ -1105,14 +1105,21 @@ const HanqProgressModal = ({
                 }
                 .hanq-kendo-ddl-wrap .k-dropdownlist {
                     width: 100% !important;
-                    height: 36px !important;
+                    height: 31px !important;
                     border-radius: 8px !important;
                     border: 1px solid #cbd5e1 !important;
                     background-color: #ffffff !important;
-                    font-size: 13px !important;
+                    font-size: 12px !important;
                     color: #1e293b !important;
                     font-weight: 500 !important;
                     box-shadow: none !important;
+                }
+                .hanq-kendo-ddl-wrap .k-dropdownlist .k-input-inner {
+                    padding: 0 2px 0 8px !important;
+                }
+                .hanq-kendo-ddl-wrap .k-dropdownlist .k-input-button {
+                    width: 24px !important;
+                    min-width: 24px !important;
                 }
                 .hanq-kendo-ddl-wrap .k-dropdownlist:hover {
                     border-color: #94a3b8 !important;
@@ -1176,7 +1183,7 @@ const HanqProgressModal = ({
                 style={{
                     width: "1220px",
                     maxWidth: "95vw",
-                    maxHeight: "94vh",
+                    maxHeight: "95vh",
                     position: "relative",
                     top: "auto",
                     left: "auto",
@@ -1916,7 +1923,7 @@ const HanqProgressModal = ({
                                             onClick={() => setShowAdvancedOptions((prev) => !prev)}
                                             style={{
                                                 width: "100%",
-                                                padding: "10px 12px",
+                                                padding: "8px 12px",
                                                 border: "none",
                                                 background: "none",
                                                 display: "flex",
@@ -1995,93 +2002,30 @@ const HanqProgressModal = ({
                                         {showAdvancedOptions && (
                                             <div
                                                 style={{
-                                                    padding: "12px 12px 16px 12px",
+                                                    padding: "9px 11px 10px 11px",
                                                     borderTop: "1px solid #f1f5f9",
                                                     display: "flex",
                                                     flexDirection: "column",
-                                                    gap: "12px",
+                                                    gap: "8px",
                                                     pointerEvents: isBusy ? "none" : "auto",
                                                 }}
                                             >
-                                                {/* AI 모델 & 결과 언어 */}
+                                                {/* AI 모델 & 결과 언어 (라벨 + 드롭다운 인라인 1줄 배치) */}
                                                 <div
                                                     style={{
                                                         display: "grid",
-                                                        gridTemplateColumns: "1fr 1fr",
+                                                        gridTemplateColumns: "0.9fr 1.1fr",
                                                         gap: "10px",
+                                                        alignItems: "center",
                                                     }}
                                                 >
-                                                    <div className="hanq-kendo-ddl-wrap">
-                                                        <label
-                                                            style={{
-                                                                display: "block",
-                                                                fontSize: "12px",
-                                                                fontWeight: "700",
-                                                                color: "#1e293b",
-                                                                marginBottom: "5px",
-                                                            }}
-                                                        >
-                                                            AI 모델
-                                                        </label>
-                                                        <CustomDropDownList
-                                                            data={modelOptions}
-                                                            textField="text"
-                                                            dataItemKey="value"
-                                                            defaultValue={options.model_select}
-                                                            disabled={isBusy}
-                                                            onChange={(e) => {
-                                                                const val =
-                                                                    e?.value?.value ??
-                                                                    e?.target?.value?.value;
-                                                                if (val)
-                                                                    handleChangeOption(
-                                                                        "model_select",
-                                                                        String(val)
-                                                                    );
-                                                            }}
-                                                        />
-                                                    </div>
-
-                                                    <div className="hanq-kendo-ddl-wrap">
-                                                        <label
-                                                            style={{
-                                                                display: "block",
-                                                                fontSize: "12px",
-                                                                fontWeight: "700",
-                                                                color: "#1e293b",
-                                                                marginBottom: "5px",
-                                                            }}
-                                                        >
-                                                            결과 언어
-                                                        </label>
-                                                        <CustomDropDownList
-                                                            data={langOptions}
-                                                            textField="text"
-                                                            dataItemKey="value"
-                                                            defaultValue={options.result_lang}
-                                                            disabled={isBusy}
-                                                            onChange={(e) => {
-                                                                const val =
-                                                                    e?.value?.value ??
-                                                                    e?.target?.value?.value;
-                                                                if (val)
-                                                                    handleChangeOption(
-                                                                        "result_lang",
-                                                                        String(val)
-                                                                    );
-                                                            }}
-                                                        />
-                                                    </div>
-                                                </div>
-
-                                                {/* 창의성 (Temperature) */}
-                                                <div>
                                                     <div
+                                                        className="hanq-kendo-ddl-wrap"
                                                         style={{
                                                             display: "flex",
                                                             alignItems: "center",
-                                                            justifyContent: "space-between",
-                                                            marginBottom: "4px",
+                                                            gap: "6px",
+                                                            minWidth: 0,
                                                         }}
                                                     >
                                                         <label
@@ -2089,22 +2033,95 @@ const HanqProgressModal = ({
                                                                 fontSize: "12px",
                                                                 fontWeight: "700",
                                                                 color: "#1e293b",
+                                                                whiteSpace: "nowrap",
+                                                                flexShrink: 0,
                                                             }}
                                                         >
-                                                            창의성 (Temperature)
+                                                            AI 모델
                                                         </label>
-                                                        <span
+                                                        <div style={{ flex: 1, minWidth: 0 }}>
+                                                            <CustomDropDownList
+                                                                data={modelOptions}
+                                                                textField="text"
+                                                                dataItemKey="value"
+                                                                defaultValue={options.model_select}
+                                                                disabled={isBusy}
+                                                                onChange={(e) => {
+                                                                    const val =
+                                                                        e?.value?.value ??
+                                                                        e?.target?.value?.value;
+                                                                    if (val)
+                                                                        handleChangeOption(
+                                                                            "model_select",
+                                                                            String(val)
+                                                                        );
+                                                                }}
+                                                            />
+                                                        </div>
+                                                    </div>
+
+                                                    <div
+                                                        className="hanq-kendo-ddl-wrap"
+                                                        style={{
+                                                            display: "flex",
+                                                            alignItems: "center",
+                                                            gap: "6px",
+                                                            minWidth: 0,
+                                                        }}
+                                                    >
+                                                        <label
                                                             style={{
-                                                                fontSize: "12.5px",
-                                                                fontWeight: "800",
-                                                                color: "#ea580c",
+                                                                fontSize: "12px",
+                                                                fontWeight: "700",
+                                                                color: "#1e293b",
+                                                                whiteSpace: "nowrap",
+                                                                flexShrink: 0,
                                                             }}
                                                         >
-                                                            {Number(options.temperature ?? 0.2).toFixed(
-                                                                1
-                                                            )}
-                                                        </span>
+                                                            결과 언어
+                                                        </label>
+                                                        <div style={{ flex: 1, minWidth: 0 }}>
+                                                            <CustomDropDownList
+                                                                data={langOptions}
+                                                                textField="text"
+                                                                dataItemKey="value"
+                                                                defaultValue={options.result_lang}
+                                                                disabled={isBusy}
+                                                                onChange={(e) => {
+                                                                    const val =
+                                                                        e?.value?.value ??
+                                                                        e?.target?.value?.value;
+                                                                    if (val)
+                                                                        handleChangeOption(
+                                                                            "result_lang",
+                                                                            String(val)
+                                                                        );
+                                                                }}
+                                                            />
+                                                        </div>
                                                     </div>
+                                                </div>
+
+                                                {/* 창의성 (Temperature) - 라벨 · 슬라이더 · 수치 인라인 1줄 배치 */}
+                                                <div
+                                                    style={{
+                                                        display: "flex",
+                                                        alignItems: "center",
+                                                        gap: "10px",
+                                                        minHeight: "22px",
+                                                    }}
+                                                >
+                                                    <label
+                                                        style={{
+                                                            fontSize: "12px",
+                                                            fontWeight: "700",
+                                                            color: "#1e293b",
+                                                            whiteSpace: "nowrap",
+                                                            flexShrink: 0,
+                                                        }}
+                                                    >
+                                                        창의성 (Temperature)
+                                                    </label>
                                                     <input
                                                         type="range"
                                                         min="0"
@@ -2120,6 +2137,9 @@ const HanqProgressModal = ({
                                                         }
                                                         className="hanq-temp-slider"
                                                         style={{
+                                                            flex: 1,
+                                                            minWidth: 0,
+                                                            margin: 0,
                                                             background: `linear-gradient(to right, #f97316 0%, #f97316 ${Number(options.temperature ?? 0.2) *
                                                                 100
                                                                 }%, #e2e8f0 ${Number(options.temperature ?? 0.2) *
@@ -2127,6 +2147,20 @@ const HanqProgressModal = ({
                                                                 }%, #e2e8f0 100%)`,
                                                         }}
                                                     />
+                                                    <span
+                                                        style={{
+                                                            fontSize: "12.5px",
+                                                            fontWeight: "800",
+                                                            color: "#ea580c",
+                                                            minWidth: "22px",
+                                                            textAlign: "right",
+                                                            flexShrink: 0,
+                                                        }}
+                                                    >
+                                                        {Number(options.temperature ?? 0.2).toFixed(
+                                                            1
+                                                        )}
+                                                    </span>
                                                 </div>
                                             </div>
                                         )}
