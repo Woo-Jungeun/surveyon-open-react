@@ -337,7 +337,7 @@ const DpRequestPage = () => {
                                 <span>기본 재적용</span>
                             </button>
                             */}
-                            <button
+                            {/* <button
                                 className="data-header-btn"
                                 style={{
                                     borderColor: '#fca5a5',
@@ -362,7 +362,7 @@ const DpRequestPage = () => {
                             >
                                 <RotateCcw size={14} />
                                 <span>DP의뢰서 초기화</span>
-                            </button>
+                            </button> */}
                         </>
                     )}
                     {!(currentStep === 3 && summarySubTab === 'combo') && (
