@@ -664,6 +664,13 @@ export function createDefaultComboSpec(defaultBannerId = '') {
             diff_reference_var_id: null,
             include_conversion_ratio: false,
         },
+        sort_options: {
+            sort_by: 'code',
+            direction: 'asc',
+            target_column_key: 'auto',
+            section_mode: 'per_section',
+            anchor_section_key: 'auto',
+        },
         updated_at: null,
     };
 }
@@ -732,6 +739,18 @@ export function normalizeComboSpec(rawSpec, defaultBannerId = '') {
                 ? rawSpec.choice_options.merge_mode
                 : 'response_base',
         },
+        sort_options: (() => {
+            const rs = rawSpec.sort_options && typeof rawSpec.sort_options === 'object' ? rawSpec.sort_options : {};
+            const sb = ['code', 'value', 'label'].includes(rs.sort_by) ? rs.sort_by : 'code';
+            const dir = ['asc', 'desc'].includes(rs.direction) ? rs.direction : (sb === 'value' ? 'desc' : 'asc');
+            return {
+                sort_by: sb,
+                direction: dir,
+                target_column_key: rs.target_column_key ? String(rs.target_column_key) : 'auto',
+                section_mode: rs.section_mode === 'anchor_section' ? 'anchor_section' : 'per_section',
+                anchor_section_key: rs.anchor_section_key ? String(rs.anchor_section_key) : 'auto',
+            };
+        })(),
     };
 }
 
@@ -845,6 +864,21 @@ export function applySourceVarSelectionToSpec(prevSpec, nextVarIds, sourceVarMap
         ? prevSpec.banners
         : (defaultBannerId ? [defaultBannerId] : []);
 
+    const prevSortOptions = prevSpec.sort_options || {
+        sort_by: 'code',
+        direction: 'asc',
+        target_column_key: 'auto',
+        section_mode: 'per_section',
+        anchor_section_key: 'auto',
+    };
+    const nextSortOptions = (familyChanged || nextLayoutMode !== prevSpec.layout_mode)
+        ? {
+            ...prevSortOptions,
+            target_column_key: 'auto',
+            anchor_section_key: 'auto',
+        }
+        : { ...prevSortOptions };
+
     return {
         ...prevSpec,
         question_family: detectedFamily,
@@ -856,6 +890,7 @@ export function applySourceVarSelectionToSpec(prevSpec, nextVarIds, sourceVarMap
         rank_options: nextRankOptions,
         numeric_options: nextNumericOptions,
         choice_options: nextChoiceOptions,
+        sort_options: nextSortOptions,
     };
 }
 
@@ -1448,8 +1483,39 @@ export const ComboConfigCenterPanel = ({
             if (merged.layout_mode === 'side_by_side') {
                 merged.output_mode = 'combined';
             }
+            if (
+                (patch.layout_mode && patch.layout_mode !== prev.layout_mode) ||
+                (patch.question_family && patch.question_family !== prev.question_family)
+            ) {
+                merged.sort_options = {
+                    ...(prev.sort_options || {
+                        sort_by: 'code',
+                        direction: 'asc',
+                        target_column_key: 'auto',
+                        section_mode: 'per_section',
+                        anchor_section_key: 'auto',
+                    }),
+                    target_column_key: 'auto',
+                    anchor_section_key: 'auto',
+                };
+            }
             return merged;
         });
+    };
+
+    const updateSortOption = (patch) => {
+        onChangeSpec(prev => ({
+            ...prev,
+            sort_options: {
+                sort_by: 'code',
+                direction: 'asc',
+                target_column_key: 'auto',
+                section_mode: 'per_section',
+                anchor_section_key: 'auto',
+                ...(prev.sort_options || {}),
+                ...patch,
+            },
+        }));
     };
 
     const updateFamilyOption = (familyField, patch) => {
@@ -1493,6 +1559,137 @@ export const ComboConfigCenterPanel = ({
             };
         });
     };
+
+    const blurComboDdlOnClose = () => {
+        setTimeout(() => {
+            if (document.activeElement instanceof HTMLElement && document.activeElement.closest('.srt-combo-ddl')) {
+                document.activeElement.blur();
+            }
+        }, 0);
+    };
+
+    const sortOpts = spec.sort_options || {
+        sort_by: 'code',
+        direction: 'asc',
+        target_column_key: 'auto',
+        section_mode: 'per_section',
+        anchor_section_key: 'auto',
+    };
+    const isNonDefaultSort = sortOpts.sort_by !== 'code' || sortOpts.direction !== 'asc';
+
+    const activeSideBySideAxis = spec.question_family === 'scale'
+        ? (so.side_by_side_axis || 'vars_in_rows')
+        : (no.side_by_side_axis || 'vars_in_rows');
+    const isFixedMetricRowsLayout =
+        (spec.question_family === 'scale' || spec.question_family === 'numeric') &&
+        (selectedVars.length <= 1 || (spec.layout_mode === 'side_by_side' && activeSideBySideAxis === 'vars_in_columns'));
+
+    const sortColumnOptions = useMemo(() => {
+        const opts = [{
+            value: 'auto',
+            text: spec.layout_mode === 'side_by_side'
+                ? '자동 (유형별 대표 비교열 기준)'
+                : '자동 (전체 / 첫 배너열 기준)',
+        }];
+        const seenCols = new Set(['auto']);
+        (previewTables || []).forEach(tbl => {
+            const cols = tbl?.entry?.result?.columns || [];
+            cols.forEach(col => {
+                if (!col?.key || seenCols.has(col.key)) return;
+                seenCols.add(col.key);
+                const parts = [];
+                [col.label3, col.label2, col.label].forEach(p => {
+                    const t = String(p ?? '').trim();
+                    if (t && parts[parts.length - 1] !== t) parts.push(t);
+                });
+                opts.push({
+                    value: col.key,
+                    text: parts.join(' › ') || col.key,
+                });
+            });
+        });
+        return opts;
+    }, [previewTables, spec.layout_mode]);
+
+    const anchorSectionOptions = useMemo(() => {
+        if (spec.layout_mode !== 'by_banner') return [];
+        const list = [];
+        const addSec = (val, txt) => {
+            if (val && !list.some(x => x.value === val)) {
+                list.push({ value: val, text: txt });
+            }
+        };
+
+        if (spec.question_family === 'choice') {
+            if (co.include_base_responses) {
+                selectedVars.forEach(v => addSec(`var_${v.id}`, `${v.spss_name || v.id} 기본응답`));
+            }
+            if (selectedVars.length >= 2) {
+                if (co.include_merge) addSec('merge', `비교합산 (${mergeFormulaText})`);
+                if (co.include_diff) addSec('diff', `비교차이 (${diffFormulaText})`);
+                if (co.include_conversion_ratio) addSec('ratio', '전환비율 (B ÷ A %)');
+            }
+        } else if (spec.question_family === 'rank') {
+            if (selectedVars.length >= 2 && (ro.multi_var_mode || 'auto') !== 'combine_columns') {
+                selectedVars.forEach(v => addSec(`var_${v.id}`, `${v.spss_name || v.id}`));
+            }
+            (ro.cumulative_ranks || []).forEach(r => {
+                addSec(`cum_${r}`, r === 1 ? '1순위' : (r === 2 ? '1+2순위' : `1~${r}순위`));
+            });
+            (ro.single_ranks || []).forEach(r => {
+                if (r > 1) addSec(`single_${r}`, `단독 ${r}순위`);
+            });
+            if (ro.include_weighted_score) addSec('wscore', '가중점수');
+            if (selectedVars.length >= 2 && ro.include_diff) addSec('diff', '비교차이');
+        } else if (spec.question_family === 'scale') {
+            if (so.include_top) addSec('top', 'Top (긍정)');
+            if (so.include_mid) addSec('mid', 'Mid (중립)');
+            if (so.include_bot) addSec('bot', 'Bot (부정)');
+            if (so.include_mean) addSec('mean', '평균 (Mean)');
+            if (so.include_top_bot_diff) addSec('top_bot_diff', 'Top-Bot 차이');
+            if (so.include_nps) addSec('nps', 'NPS 환산');
+        } else if (spec.question_family === 'numeric') {
+            if (no.include_mean) addSec('mean', '평균 (Mean)');
+            if (no.include_sd) addSec('sd', '표준편차 (SD)');
+            if (no.include_median) addSec('median', '중앙값 (Median)');
+            if (no.include_mode) addSec('mode', '최빈값 (Mode)');
+            if (no.include_min) addSec('min', '최솟값 (Min)');
+            if (no.include_max) addSec('max', '최댓값 (Max)');
+        }
+
+        splitMetricKeys.forEach(sm => {
+            addSec(sm.key, sm.shortLabel || sm.defaultTitle || sm.key);
+        });
+        return list;
+    }, [
+        spec.layout_mode,
+        spec.question_family,
+        selectedVars,
+        co.include_base_responses,
+        co.include_merge,
+        co.include_diff,
+        co.include_conversion_ratio,
+        ro.multi_var_mode,
+        ro.cumulative_ranks,
+        ro.single_ranks,
+        ro.include_weighted_score,
+        ro.include_diff,
+        so.include_top,
+        so.include_mid,
+        so.include_bot,
+        so.include_mean,
+        so.include_top_bot_diff,
+        so.include_nps,
+        no.include_mean,
+        no.include_sd,
+        no.include_median,
+        no.include_mode,
+        no.include_min,
+        no.include_max,
+        mergeFormulaText,
+        diffFormulaText,
+        splitMetricKeys,
+    ]);
 
     const autoTitleHint = previewTables?.[0]?.title || previewTables?.[0]?.entry?.table_name || '';
 
@@ -1783,6 +1980,16 @@ export const ComboConfigCenterPanel = ({
                                     onChangeSpec(prev => ({
                                         ...prev,
                                         question_family: 'rank',
+                                        ...(prev.question_family !== 'rank' ? {
+                                            sort_options: {
+                                                ...(prev.sort_options || {}),
+                                                sort_by: prev.sort_options?.sort_by || 'code',
+                                                direction: prev.sort_options?.direction || 'asc',
+                                                section_mode: prev.sort_options?.section_mode || 'per_section',
+                                                target_column_key: 'auto',
+                                                anchor_section_key: 'auto',
+                                            },
+                                        } : {}),
                                         ...(needSync ? {
                                             rank_options: {
                                                 ...(prev.rank_options || {}),
@@ -2309,6 +2516,216 @@ export const ComboConfigCenterPanel = ({
                             </div>
                         )}
                     </div>
+                )}
+            </div>
+
+            {/* 2-2. 문항조합 전용 범용 행 정렬 기준 (sort_options — 일반 스터브 sort_mode와 분리) */}
+            <div className="srt-combo-section-box" style={{ display: 'flex', flexDirection: 'column', gap: '9px' }}>
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+                    <span style={{ fontSize: '12px', fontWeight: 700, color: '#334155' }}>
+                        행 정렬 기준
+                    </span>
+                    {!isFixedMetricRowsLayout && isNonDefaultSort && (
+                        <button
+                            type="button"
+                            onClick={() => updateSortOption({
+                                sort_by: 'code',
+                                direction: 'asc',
+                                target_column_key: 'auto',
+                                section_mode: 'per_section',
+                                anchor_section_key: 'auto',
+                            })}
+                            style={{ fontSize: '11px', color: '#64748b', background: 'none', border: 'none', cursor: 'pointer', padding: 0 }}
+                        >
+                            기본값으로
+                        </button>
+                    )}
+                </div>
+
+                {isFixedMetricRowsLayout ? (
+                    <div style={{
+                        fontSize: '11.5px',
+                        color: '#64748b',
+                        background: '#f8fafc',
+                        border: '1px solid #e2e8f0',
+                        borderRadius: '6px',
+                        padding: '8px 10px',
+                        lineHeight: 1.45,
+                    }}>
+                        현재 구성은 행이 고정 요약 지표이므로 표준 지표 순서로 유지됩니다.
+                    </div>
+                ) : (
+                    <>
+                        {/* 정렬 축 (sort_by) 3등분 세그먼트 */}
+                        <div className="srt-combo-family-grid" style={{ gridTemplateColumns: 'repeat(3, 1fr)' }}>
+                            {[
+                                {
+                                    key: 'code',
+                                    label: (spec.question_family === 'scale' || spec.question_family === 'numeric') ? '문항 순서' : '보기코드순',
+                                },
+                                { key: 'value', label: '집계 수치순' },
+                                { key: 'label', label: '가나다순' },
+                            ].map(sTab => {
+                                const active = (sortOpts.sort_by || 'code') === sTab.key;
+                                return (
+                                    <button
+                                        key={sTab.key}
+                                        type="button"
+                                        className={`srt-combo-family-tab ${active ? 'active' : ''}`}
+                                        onClick={() => {
+                                            if (active) return;
+                                            updateSortOption({
+                                                sort_by: sTab.key,
+                                                direction: sTab.key === 'value' ? 'desc' : 'asc',
+                                            });
+                                        }}
+                                    >
+                                        {sTab.label}
+                                    </button>
+                                );
+                            })}
+                        </div>
+
+                        {/* 정렬 방향 (direction) */}
+                        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px' }}>
+                            <span style={{ fontSize: '11.5px', fontWeight: 600, color: '#475569', whiteSpace: 'nowrap' }}>
+                                정렬 방향
+                            </span>
+                            <div style={{ display: 'flex', gap: '5px' }}>
+                                {(sortOpts.sort_by === 'value'
+                                    ? [
+                                        { key: 'desc', label: '높은순 (↓)' },
+                                        { key: 'asc', label: '낮은순 (↑)' },
+                                    ]
+                                    : sortOpts.sort_by === 'label'
+                                        ? [
+                                            { key: 'asc', label: '가나다순 (↑)' },
+                                            { key: 'desc', label: '역순 (↓)' },
+                                        ]
+                                        : [
+                                            { key: 'asc', label: '오름차순 (↑)' },
+                                            { key: 'desc', label: '내림차순 (↓)' },
+                                        ]
+                                ).map(dOpt => (
+                                    <button
+                                        key={dOpt.key}
+                                        type="button"
+                                        className={`srt-combo-pill ${(sortOpts.direction || 'asc') === dOpt.key ? 'active' : ''}`}
+                                        onClick={() => updateSortOption({ direction: dOpt.key })}
+                                    >
+                                        {dOpt.label}
+                                    </button>
+                                ))}
+                            </div>
+                        </div>
+
+                        {/* 집계 수치순(value)일 때: 기준 열 선택 & by_banner 다중 섹션 범위 */}
+                        {sortOpts.sort_by === 'value' && (
+                            <div style={{ borderTop: '1px dashed #e2e8f0', paddingTop: '8px', display: 'flex', flexDirection: 'column', gap: '8px' }}>
+                                <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
+                                    <span style={{ fontSize: '11.5px', fontWeight: 600, color: '#475569' }}>
+                                        {spec.layout_mode === 'side_by_side' ? '정렬 기준 열' : '정렬 기준 배너 열'}
+                                    </span>
+                                    <DropDownList
+                                        className="k-dropdown-solid srt-combo-ddl"
+                                        popupSettings={{ className: 'srt-combo-ddl-popup', animate: false }}
+                                        data={sortColumnOptions}
+                                        textField="text"
+                                        dataItemKey="value"
+                                        value={sortColumnOptions.find(o => o.value === (sortOpts.target_column_key || 'auto')) || sortColumnOptions[0]}
+                                        onClose={blurComboDdlOnClose}
+                                        onChange={(e) => {
+                                            const nextVal = e?.value?.value;
+                                            if (nextVal) updateSortOption({ target_column_key: nextVal });
+                                        }}
+                                    />
+                                </div>
+
+                                {/* by_banner 다중 섹션 / 다중 통계 처리 */}
+                                {spec.layout_mode === 'by_banner' && anchorSectionOptions.length >= 2 && (
+                                    spec.question_family === 'numeric' ? (
+                                        <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
+                                            <span style={{ fontSize: '11.5px', fontWeight: 600, color: '#475569' }}>
+                                                문항 정렬 기준 통계
+                                            </span>
+                                            {(() => {
+                                                const numAnchorOpts = [
+                                                    { value: 'auto', text: '자동 (대표 통계 기준)' },
+                                                    ...anchorSectionOptions,
+                                                ];
+                                                return (
+                                                    <DropDownList
+                                                        className="k-dropdown-solid srt-combo-ddl"
+                                                        popupSettings={{ className: 'srt-combo-ddl-popup', animate: false }}
+                                                        data={numAnchorOpts}
+                                                        textField="text"
+                                                        dataItemKey="value"
+                                                        value={numAnchorOpts.find(o => o.value === (sortOpts.anchor_section_key || 'auto')) || numAnchorOpts[0]}
+                                                        onClose={blurComboDdlOnClose}
+                                                        onChange={(e) => {
+                                                            const nextVal = e?.value?.value;
+                                                            if (nextVal) updateSortOption({ anchor_section_key: nextVal });
+                                                        }}
+                                                    />
+                                                );
+                                            })()}
+                                        </div>
+                                    ) : (
+                                        <>
+                                            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '6px' }}>
+                                                <span style={{ fontSize: '11.5px', fontWeight: 600, color: '#475569', whiteSpace: 'nowrap' }}>
+                                                    섹션 정렬 범위
+                                                </span>
+                                                <div style={{ display: 'flex', gap: '5px' }}>
+                                                    <button
+                                                        type="button"
+                                                        className={`srt-combo-pill ${(sortOpts.section_mode || 'per_section') === 'per_section' ? 'active' : ''}`}
+                                                        onClick={() => updateSortOption({ section_mode: 'per_section' })}
+                                                    >
+                                                        섹션별 각자
+                                                    </button>
+                                                    <button
+                                                        type="button"
+                                                        className={`srt-combo-pill ${sortOpts.section_mode === 'anchor_section' ? 'active' : ''}`}
+                                                        onClick={() => updateSortOption({ section_mode: 'anchor_section' })}
+                                                    >
+                                                        기준 섹션 통일
+                                                    </button>
+                                                </div>
+                                            </div>
+
+                                            {sortOpts.section_mode === 'anchor_section' && (() => {
+                                                const secOpts = [
+                                                    { value: 'auto', text: '자동 (대표 섹션 우선)' },
+                                                    ...anchorSectionOptions,
+                                                ];
+                                                return (
+                                                    <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
+                                                        <span style={{ fontSize: '11.5px', fontWeight: 600, color: '#475569' }}>
+                                                            기준 섹션 선택
+                                                        </span>
+                                                        <DropDownList
+                                                            className="k-dropdown-solid srt-combo-ddl"
+                                                            popupSettings={{ className: 'srt-combo-ddl-popup', animate: false }}
+                                                            data={secOpts}
+                                                            textField="text"
+                                                            dataItemKey="value"
+                                                            value={secOpts.find(o => o.value === (sortOpts.anchor_section_key || 'auto')) || secOpts[0]}
+                                                            onClose={blurComboDdlOnClose}
+                                                            onChange={(e) => {
+                                                                const nextVal = e?.value?.value;
+                                                                if (nextVal) updateSortOption({ anchor_section_key: nextVal });
+                                                            }}
+                                                        />
+                                                    </div>
+                                                );
+                                            })()}
+                                        </>
+                                    )
+                                )}
+                            </div>
+                        )}
+                    </>
                 )}
             </div>
 

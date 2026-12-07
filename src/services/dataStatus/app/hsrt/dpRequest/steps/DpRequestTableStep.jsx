@@ -2308,6 +2308,9 @@ const DetailBtnCell = React.memo(({ dataItem, onOpenModal, onJumpSummaryEditor, 
     );
 });
 
+const isComboSummaryStubRow = (item) =>
+    item?.summary_kind === 'combo' || String(item?.recoded_var_id || '').startsWith('summary_combo_');
+
 const SortModeCell = React.memo(({ dataItem, onUpdate }) => {
     const sortMode = dataItem.sort_mode || 'none';
     const isDesc = sortMode === 'n_desc';
@@ -2503,7 +2506,7 @@ const DpRequestTableStep = forwardRef(({ onUnsavedChange, onRefresh }, ref) => {
                     title: '확인', click: () => {
                         const targetIds = new Set(filteredStubsRef.current.map(s => s._row_id));
                         setStubs(prev => prev.map(p => (
-                            targetIds.has(p._row_id) && p.sort_mode !== 'none'
+                            targetIds.has(p._row_id) && !isComboSummaryStubRow(p) && p.sort_mode !== 'none'
                                 ? { ...p, sort_mode: 'none' }
                                 : p
                         )));
@@ -2522,7 +2525,7 @@ const DpRequestTableStep = forwardRef(({ onUnsavedChange, onRefresh }, ref) => {
                     title: '확인', click: () => {
                         const targetIds = new Set(filteredStubsRef.current.map(s => s._row_id));
                         setStubs(prev => prev.map(p => (
-                            targetIds.has(p._row_id) && p.sort_mode !== 'n_desc'
+                            targetIds.has(p._row_id) && !isComboSummaryStubRow(p) && p.sort_mode !== 'n_desc'
                                 ? { ...p, sort_mode: 'n_desc' }
                                 : p
                         )));
@@ -3043,6 +3046,7 @@ const DpRequestTableStep = forwardRef(({ onUnsavedChange, onRefresh }, ref) => {
                 const changedVarIds = [];
                 const nextStubs = prev.map(s => {
                     if (stubDragSelectedIds.has(String(s._row_id))) {
+                        if (field === 'sort_mode' && isComboSummaryStubRow(s)) return s;
                         if (field === 'group_preset_name' && !canUseGroupPreset(s.var_type)) return s;
                         if (field === 'stat_summary' && !canUseStatPreset(s.var_type)) return s;
                         if (field === 'scale_preset_name' && !canUseScalePreset(s.var_type)) return s;
@@ -4718,9 +4722,20 @@ const DpRequestTableStep = forwardRef(({ onUnsavedChange, onRefresh }, ref) => {
         <SortMultiSelectHeaderCell {...props} handleSortAllAsc={handleSortAllAsc} handleSortAllDesc={handleSortAllDesc} />
     ), [handleSortAllAsc, handleSortAllDesc]);
 
-    const renderSortModeCell = useCallback((p) => (
-        <SortModeCell dataItem={p.dataItem} onUpdate={handleCellUpdate} />
-    ), [handleCellUpdate]);
+    const renderSortModeCell = useCallback((p) => {
+        if (isComboSummaryStubRow(p.dataItem)) {
+            return (
+                <td
+                    className="dp-cell-disabled"
+                    style={DISABLED_CELL_STYLE}
+                    title="문항 조합 요약표는 즉시 편집 또는 문항 조합 탭의 '행 정렬 기준'에서 정렬을 설정합니다."
+                >
+                    -
+                </td>
+            );
+        }
+        return <SortModeCell dataItem={p.dataItem} onUpdate={handleCellUpdate} />;
+    }, [handleCellUpdate]);
 
     const renderVarTypeCell = useCallback((p) => (
         <TypeEditCell dataItem={p.dataItem} onUpdate={handleCellUpdate} />
