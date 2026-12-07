@@ -179,7 +179,20 @@ const HanqProgressModal = ({
     const isRunningPipelineRef = useRef(false);
     const activeJobsRef = useRef(new Map());
     const consoleEndRef = useRef(null);
+    const advancedOptionsRef = useRef(null);
     const logIdCounterRef = useRef(1);
+
+    useEffect(() => {
+        if (showAdvancedOptions && advancedOptionsRef.current) {
+            const timer = setTimeout(() => {
+                advancedOptionsRef.current?.scrollIntoView({
+                    behavior: "smooth",
+                    block: "nearest",
+                });
+            }, 30);
+            return () => clearTimeout(timer);
+        }
+    }, [showAdvancedOptions]);
 
     const isBusy = status === "running" || status === "paused";
     const isTranslateEnabled = options.translate_yn === "Y";
@@ -1112,8 +1125,10 @@ const HanqProgressModal = ({
                 .hanq-temp-slider {
                     -webkit-appearance: none;
                     appearance: none;
+                    display: block;
                     width: 100%;
                     height: 6px;
+                    margin: 6px 0 4px 0;
                     border-radius: 999px;
                     outline: none;
                     cursor: pointer;
@@ -1282,13 +1297,15 @@ const HanqProgressModal = ({
                     className="popCont"
                     style={{
                         flex: 1,
+                        minHeight: 0,
                         width: "100%",
                         maxHeight: "none",
-                        overflowY: "visible",
+                        overflowY: "hidden",
                         overflowX: "hidden",
                         padding: 0,
                         display: "grid",
                         gridTemplateColumns: "425px minmax(0, 1fr)",
+                        gridTemplateRows: "minmax(0, 1fr)",
                         backgroundColor: "#ffffff",
                         boxSizing: "border-box",
                     }}
@@ -1305,20 +1322,23 @@ const HanqProgressModal = ({
                             gap: "12px",
                             opacity: optionsLoading ? 0.6 : 1,
                             minWidth: 0,
+                            minHeight: 0,
                             maxWidth: "100%",
                             boxSizing: "border-box",
                             overflow: "hidden",
                         }}
                     >
                         <div
+                            className="hanq-log-scroll"
                             style={{
                                 display: "flex",
                                 flexDirection: "column",
-                                gap: "15px",
+                                gap: "14px",
                                 minWidth: 0,
+                                minHeight: 0,
                                 flex: 1,
                                 overflowY: "auto",
-                                paddingRight: "2px",
+                                paddingRight: "4px",
                             }}
                         >
                             {/* 좌측 패널 헤더 */}
@@ -1877,6 +1897,7 @@ const HanqProgressModal = ({
 
                                 return (
                                     <div
+                                        ref={advancedOptionsRef}
                                         style={{
                                             borderRadius: "10px",
                                             border: showAdvancedOptions
@@ -1886,6 +1907,7 @@ const HanqProgressModal = ({
                                                 ? "#ffffff"
                                                 : "#f8fafc",
                                             overflow: "hidden",
+                                            flexShrink: 0,
                                             transition: "all 0.15s ease",
                                         }}
                                     >
@@ -1973,7 +1995,7 @@ const HanqProgressModal = ({
                                         {showAdvancedOptions && (
                                             <div
                                                 style={{
-                                                    padding: "12px 12px 14px 12px",
+                                                    padding: "12px 12px 16px 12px",
                                                     borderTop: "1px solid #f1f5f9",
                                                     display: "flex",
                                                     flexDirection: "column",
