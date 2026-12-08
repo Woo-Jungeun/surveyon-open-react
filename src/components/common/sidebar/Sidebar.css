@@ -773,6 +773,38 @@
     color: inherit;
 }
 
+.nav-item-badges {
+    margin-left: auto;
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+}
+
+.nav-item-badge {
+    display: inline-flex;
+    align-items: center;
+    height: 18px;
+    padding: 0 6px;
+    border-radius: 999px;
+    font-size: 10.5px;
+    font-weight: 700;
+    line-height: 1;
+    letter-spacing: -0.1px;
+    background: #e2e8f0;
+    color: #475569;
+    white-space: nowrap;
+}
+
+.nav-item-badge.is-new {
+    background: #dcfce7;
+    color: #15803d;
+}
+
+.nav-item-badge.is-amber {
+    background: #fef3c7;
+    color: #b45309;
+}
+
 /* Sub Menu (Children) Styling - Seamless Integrated Tree */
 .sub-group-list {
     list-style: none;

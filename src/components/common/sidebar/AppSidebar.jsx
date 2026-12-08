@@ -115,7 +115,8 @@ const AppSidebar = ({ service, onOpenProjectModal, id = "app-sidebar", ...restSi
 
   const [pageInfo, setPageInfo] = useState({
     title: projectname || "조사명 없음",
-    processedAt: "-"
+    processedAt: "-",
+    fieldworkClosed: null
   });
 
   const getCleanPageTitle = () => {
@@ -158,7 +159,11 @@ const AppSidebar = ({ service, onOpenProjectModal, id = "app-sidebar", ...restSi
 
         setPageInfo(prev => ({
           ...prev,
-          processedAt: formatDate(rawDate)
+          processedAt: formatDate(rawDate),
+          fieldworkClosed:
+            typeof result.resultjson.fieldworkClosed === "boolean"
+              ? result.resultjson.fieldworkClosed
+              : null
         }));
       }
     } catch (err) {
@@ -499,7 +504,8 @@ const AppSidebar = ({ service, onOpenProjectModal, id = "app-sidebar", ...restSi
 
     setPageInfo(prev => ({
       ...prev,
-      title: project.projectname || "조사명 없음"
+      title: project.projectname || "조사명 없음",
+      fieldworkClosed: null
     }));
 
     sessionStorage.setItem("pageId", "");
@@ -537,7 +543,9 @@ const AppSidebar = ({ service, onOpenProjectModal, id = "app-sidebar", ...restSi
     } else if (currentMode === "dataManagement") {
       if (project.merge_pn) fetchDataInfo(project.merge_pn);
       window.dispatchEvent(new Event("pageSelected"));
-      navigate("/data_management/setting/map");
+      if (!location.pathname.startsWith("/data_management/setting/cleaning")) {
+        navigate("/data_management/setting/map");
+      }
     } else if (currentMode === "aiOpen") {
       sessionStorage.setItem("qnum", "");
       sessionStorage.setItem("project_lock", "");
@@ -804,6 +812,14 @@ const AppSidebar = ({ service, onOpenProjectModal, id = "app-sidebar", ...restSi
       onClick: () => navigate("/data_management/setting/map")
     };
 
+    const cleaningMenuItem = {
+      label: "클리닝",
+      path: "/data_management/setting/cleaning",
+      icon: ShieldCheck,
+      subBadge: pageInfo.fieldworkClosed === false ? "실사 중" : null,
+      subBadgeTone: "is-amber"
+    };
+
     const mgmtItems = [
       {
         label: "데이터설정",
@@ -823,6 +839,8 @@ const AppSidebar = ({ service, onOpenProjectModal, id = "app-sidebar", ...restSi
         ]
       });
     }
+
+    mgmtItems[mgmtItems.length - 1].items.push(cleaningMenuItem);
 
     computedMenuGroups = mgmtItems;
 

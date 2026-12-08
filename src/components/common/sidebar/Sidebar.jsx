@@ -580,6 +580,20 @@ const Sidebar = ({
                                                 >
                                                     {Icon && <Icon className="nav-icon" size={18} strokeWidth={2} />}
                                                     <span>{item.label}</span>
+                                                    {!isCollapsed && (item.badge || item.subBadge) && (
+                                                        <span className="nav-item-badges">
+                                                            {item.badge && (
+                                                                <span className={`nav-item-badge ${item.badgeTone || ""}`}>
+                                                                    {item.badge}
+                                                                </span>
+                                                            )}
+                                                            {item.subBadge && (
+                                                                <span className={`nav-item-badge ${item.subBadgeTone || ""}`}>
+                                                                    {item.subBadge}
+                                                                </span>
+                                                            )}
+                                                        </span>
+                                                    )}
                                                     {hasChildren && !isCollapsed && (
                                                         <span
                                                             className={`submenu-toggle-btn ${isSubOpen ? "open" : ""}`}
