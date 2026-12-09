@@ -3,6 +3,7 @@
     from {
         transform: rotate(0deg);
     }
+
     to {
         transform: rotate(360deg);
     }
@@ -20,6 +21,12 @@
     height: 100%;
     background: var(--ds-page-bg, #f1f5f9);
     position: relative;
+    caret-color: transparent;
+}
+
+.variable-page input,
+.variable-page textarea {
+    caret-color: auto;
 }
 
 /* Content Area */
@@ -732,6 +739,9 @@ input:checked+.slider:before {
 /* Download Modal Styles */
 .download-modal-content {
     width: 550px !important;
+    max-height: 90vh;
+    border-radius: 14px !important;
+    box-shadow: 0 22px 48px -10px rgba(15, 23, 42, 0.26), 0 4px 14px rgba(15, 23, 42, 0.08) !important;
 }
 
 .download-modal-content .variable-modal-header {
@@ -2023,6 +2033,7 @@ input:checked+.slider:before {
 .upload-modal-content input {
     font-size: inherit;
 }
+
 .upload-modal-content {
     font-size: 13px;
 }

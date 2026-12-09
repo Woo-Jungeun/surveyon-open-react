@@ -167,9 +167,21 @@ const LabelInputCell = ({
         adjustHeight();
     }, [dataItem[field], editingRowId]);
 
+    const rowIndex = typeof dataItem.rowIndex === 'number'
+        ? dataItem.rowIndex
+        : (typeof dataItem.rowNo === 'number' ? dataItem.rowNo - 1 : dataItem.id - 1);
+
     const handleBlur = (e) => {
         const newValue = e.target.value;
-        onValueChange(dataItem.id - 1, field, newValue);
+        onValueChange(rowIndex, field, newValue);
+
+        // 같은 행의 다른 입력칸(코드 ↔ 레이블)으로 포커스가 이동한 경우가 아니면 편집 모드 종료
+        const nextTarget = e.relatedTarget;
+        const currentTr = e.currentTarget?.closest('tr');
+        if (!nextTarget || !currentTr || !currentTr.contains(nextTarget)) {
+            setEditingRowId(null);
+            setEditingField(null);
+        }
     };
 
     const handleKeyDown = (e) => {
@@ -679,43 +691,50 @@ const ViewLabelTab = ({
         setAddValueModalOpen(true);
     };
 
-    const handleValueChange = (index, field, newValue) => {
+    const handleValueChange = useCallback((index, field, newValue) => {
         if (!selectedVariableId) return;
 
-        const currentLabels = selectedVariable?.labels || [];
-        if (currentLabels[index]?.[field] === newValue) return;
+        setVariables(prev => {
+            const targetVar = prev.find(v => v.id === selectedVariableId);
+            if (!targetVar) return prev;
 
-        if (field === 'code') {
-            const isDuplicate = currentLabels.some((l, idx) => idx !== index && String(l.code) === String(newValue));
-            if (isDuplicate) {
-                modal.showErrorAlert("에러", `중복된 번호(코드)가 존재합니다: ${newValue}`);
-                return;
-            }
-        }
+            const currentLabels = targetVar.labels || [];
+            if (index < 0 || index >= currentLabels.length) return prev;
+            if (currentLabels[index]?.[field] === newValue) return prev;
 
-        setVariables(prev => prev.map(v => {
-            if (v.id !== selectedVariableId) return v;
-
-            const updatedLabels = (v.labels || []).map((l, idx) => {
-                if (idx === index) {
-                    return { ...l, [field]: newValue };
+            if (field === 'code') {
+                const isDuplicate = currentLabels.some((l, idx) => idx !== index && String(l.code) === String(newValue));
+                if (isDuplicate) {
+                    modal.showErrorAlert("에러", `중복된 번호(코드)가 존재합니다: ${newValue}`);
+                    return prev;
                 }
-                return l;
+            }
+
+            return prev.map(v => {
+                if (v.id !== selectedVariableId) return v;
+
+                const updatedLabels = (v.labels || []).map((l, idx) => {
+                    if (idx === index) {
+                        return { ...l, [field]: newValue };
+                    }
+                    return l;
+                });
+
+                const newCategoryStr = updatedLabels.map(l => `{${l.code};${l.label}}`).join('');
+
+                return {
+                    ...v,
+                    labels: updatedLabels,
+                    category: newCategoryStr
+                };
             });
-
-            const newCategoryStr = updatedLabels.map(l => `{${l.code};${l.label}}`).join('');
-
-            return {
-                ...v,
-                labels: updatedLabels,
-                category: newCategoryStr
-            };
-        }));
-    };
+        });
+    }, [selectedVariableId, setVariables, modal]);
 
     const currentGridData = useMemo(() => {
         return selectedVariable?.labels?.map((l, idx) => ({
             ...l,
+            rowIndex: idx,
             rowNo: idx + 1,
             id: l.id || idx + 1
         })) || [];

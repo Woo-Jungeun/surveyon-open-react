@@ -8,6 +8,11 @@ import { modalContext } from "@/components/common/Modal.jsx";
 import moment from 'moment';
 import * as signalR from "@microsoft/signalr";
 import { AES256 } from "@/common/utils/AES256";
+import {
+    AiOpenToggleSection,
+    ExportTextConfirmModal,
+    parseExportContentDispositionFilename
+} from './ExportTextConfirmModal';
 import './CustomDownloadModal.css';
 
 // 문법 데이터 전역 캐시
@@ -94,6 +99,18 @@ const CustomDownloadModal = ({
     const modal = useContext(modalContext);
 
     const handleCloseAll = () => {
+        setTextConfirmModal({
+            isOpen: false,
+            message: '',
+            items: [],
+            problems: [],
+            errorContent: '',
+            submittingChoice: null,
+            progressText: '',
+            baseRequest: null,
+            tokens: [],
+            conditions: null
+        });
         if (onCloseAll) {
             onCloseAll();
         } else if (onClose) {
@@ -125,6 +142,7 @@ const CustomDownloadModal = ({
     // 1. 컨택상황
     const [contactStates, setContactStates] = useState([]);
     const [statesLoading, setStatesLoading] = useState(false);
+    const [statesErrorMsg, setStatesErrorMsg] = useState('');
     const [selectedStates, setSelectedStates] = useState([]);
     // [조건 비우기] 때 되돌릴 기본 선택 (서버 defaultCodes → 없으면 '완료')
     const [defaultStateCodes, setDefaultStateCodes] = useState([]);
@@ -229,18 +247,106 @@ const CustomDownloadModal = ({
     const countdownTimerRef = useRef(null);
     const toolPollTimerRef = useRef(null);
 
+    // [A] 「AI 오픈 적용」 토글 (창을 열 때마다 켜짐으로 시작, 다운로드 창과 별도)
+    const [aiOpenEnabled, setAiOpenEnabled] = useState(true);
+    const [aiOpenCount, setAiOpenCount] = useState(0);
+    const [aiOpenNote, setAiOpenNote] = useState('');
+    const [statesLoaded, setStatesLoaded] = useState(false);
+
+    // [B] 「출력할 때 확인 팝업」 상태 (CP949 미지원 글자 확인)
+    const [textConfirmModal, setTextConfirmModal] = useState({
+        isOpen: false,
+        message: '',
+        items: [],
+        problems: [],
+        errorContent: '',
+        submittingChoice: null,
+        progressText: '',
+        baseRequest: null,
+        tokens: [],
+        conditions: null
+    });
+
     // [맞는 응답 수 보기] (수동)
     const checkReqRef = useRef(0);          // 늦게 도착한 이전 요청 결과 무시용
     const lastCheckedKeyRef = useRef(null); // 마지막으로 확인한 조건 — 바뀌면 결과를 지우고 [받기] 잠금
 
-    // 실제 API로 컨택상황 및 응답 정보 필드(/export/custom/fields) 불러오기
+    // 실제 API로 컨택상황(/export/states: aiOpenCount · aiOpenNote 포함) 및 응답 정보 필드(/export/custom/fields) 불러오기
     useEffect(() => {
-        if (isOpen && initialPn) {
+        if (!isOpen) {
+            setAiOpenEnabled(true);
+            setAiOpenCount(0);
+            setAiOpenNote('');
+            setStatesLoaded(false);
+            setTextConfirmModal({
+                isOpen: false,
+                message: '',
+                items: [],
+                problems: [],
+                errorContent: '',
+                submittingChoice: null,
+                progressText: '',
+                baseRequest: null,
+                tokens: [],
+                conditions: null
+            });
+            return;
+        }
+
+        // 프로젝트 전환 시 상단 헤더(설문번호 · 프로젝트명) 및 이전 설문 조회 결과 동기화
+        const currentPn = sessionStorage.getItem('merge_pn') || sessionStorage.getItem('projectnum') || initialPn || '';
+        const currentProjectName = sessionStorage.getItem('projectname') || initialProjectName || '';
+        const isPnChanged = currentPn !== modalPn;
+        setModalPn(currentPn);
+        setModalProjectName(currentProjectName);
+        if (isPnChanged) {
+            checkReqRef.current++;
+            lastCheckedKeyRef.current = null;
+            setContactStates([]);
+            setSelectedStates([]);
+            setConditionRows([]);
+            setFormulaText('');
+            setIsFormulaDirect(false);
+            setSyntaxErrorMsg('');
+            setPidText('');
+            setPidListOpen(false);
+            setStatusMode('init');
+            setCheckResult(null);
+            setCheckErrorMsg('');
+            setCheckProgress('');
+            setFileStem('');
+            setIsSavProject(false);
+        }
+
+        // 창을 열 때마다 켜짐으로 시작 (상태 저장하지 않음)
+        setAiOpenEnabled(true);
+        setAiOpenCount(0);
+        setAiOpenNote('');
+        setStatesLoaded(false);
+        setStatesErrorMsg('');
+        setTextConfirmModal({
+            isOpen: false,
+            message: '',
+            items: [],
+            problems: [],
+            errorContent: '',
+            submittingChoice: null,
+            progressText: '',
+            baseRequest: null,
+            tokens: [],
+            conditions: null
+        });
+
+        if (currentPn) {
             setStatesLoading(true);
-            exportStates.mutateAsync({ pn: initialPn, user: userId }).then(res => {
+            exportStates.mutateAsync({ pn: currentPn, user: userId }).then(res => {
                 if (String(res?.success) === '777') {
                     const states = res.resultjson?.states || [];
                     setContactStates(states);
+                    setStatesErrorMsg('');
+                    setAiOpenCount(Number(res.resultjson?.aiOpenCount ?? 0));
+                    setAiOpenNote(res.resultjson?.aiOpenNote ?? '');
+                    setStatesLoaded(true);
                     // 기본 선택: 서버 defaultCodes(완료) → 없으면 이름이 '완료'인 상태 (처음 열 때만)
                     const serverDefaults = Array.isArray(res.resultjson?.defaultCodes)
                         ? res.resultjson.defaultCodes.filter(c => states.some(s => String(s.code) === String(c)))
@@ -250,17 +356,36 @@ const CustomDownloadModal = ({
                     const defaults = serverDefaults.length > 0 ? serverDefaults : (done ? [done.code] : []);
                     setDefaultStateCodes(defaults);
                     setSelectedStates(prev => {
+                        if (isPnChanged) return defaults;
                         const valid = prev.filter(c => states.some(s => s.code === c));
                         if (valid.length > 0) return valid;
                         return defaults;
                     });
+                } else {
+                    setContactStates([]);
+                    setSelectedStates([]);
+                    setDefaultStateCodes([]);
+                    setAiOpenCount(0);
+                    setAiOpenNote('');
+                    setStatesLoaded(false);
+                    setStatesErrorMsg(res?.resultjson?.errorcontent || res?.message || '컨택상황 목록을 불러오지 못했습니다.');
                 }
             }).catch((err) => {
                 console.warn('exportStates error:', err);
+                let body = err?.response?.data;
+                if (typeof body === 'string') {
+                    try { body = JSON.parse(body); } catch { /* ignore */ }
+                }
+                setContactStates([]);
+                setSelectedStates([]);
+                setStatesLoaded(false);
+                setStatesErrorMsg(
+                    body?.resultjson?.errorcontent || body?.errorcontent || body?.message || '컨택상황 목록을 불러오지 못했습니다.'
+                );
             }).finally(() => setStatesLoading(false));
 
             if (exportCustomFields) {
-                exportCustomFields.mutateAsync({ pn: initialPn, user: userId }).then(res => {
+                exportCustomFields.mutateAsync({ pn: currentPn, user: userId }).then(res => {
                     if (String(res?.success) === '777' && res.resultjson) {
                         if (res.resultjson.available === false) {
                             // SAV 설문 등: 응답 정보 칸 전체 숨김
@@ -597,20 +722,31 @@ const CustomDownloadModal = ({
         );
     };
 
+    const shouldSendAiOpenFalse = statesLoaded && Number(aiOpenCount) > 0 && !aiOpenEnabled;
+    const previewFilename = useMemo(() => {
+        if (!fileStem) return '';
+        const cleanStem = String(fileStem).replace(/\.zip$/i, '');
+        if (!cleanStem) return '';
+        return `${cleanStem}${shouldSendAiOpenFalse ? '_AI오픈미적용' : ''}.zip`;
+    }, [fileStem, shouldSendAiOpenFalse]);
+
     // PC 내보내기 도구 구동 함수
-    const launchCustomPcTool = async (gbTokens, currentConditions) => {
+    const launchCustomPcTool = async (gbTokens, currentConditions, aiOpenFalseOverride = null) => {
         const host = window.API_CONFIG?.API_BASE_URL_DATAMANAGEMENT || window.API_CONFIG?.API_BASE_URL || window.location.origin;
         try {
             stopToolWatch();
             setCheckingTool(true);
             setCountdown(10);
 
-            // ① 커스텀 티켓 발급 (POST /export/custom/ticket)
+            const sendAiOpenFalse = aiOpenFalseOverride !== null ? aiOpenFalseOverride : shouldSendAiOpenFalse;
+
+            // ① 커스텀 티켓 발급 (POST /export/custom/ticket — 꺼짐일 때 aiOpen: false)
             const ticketRes = await exportCustomTicket.mutateAsync({
                 pn: modalPn,
                 user: userId,
                 matchId: checkResult?.matchId,
-                conditions: currentConditions
+                conditions: currentConditions,
+                ...(sendAiOpenFalse ? { aiOpen: false } : {})
             });
 
             if (String(ticketRes?.success) !== '777' || !ticketRes?.resultjson?.ticket) {
@@ -926,6 +1062,130 @@ const CustomDownloadModal = ({
         setFileStem('');
     };
 
+    // 커스텀 다운로드 요청 공통 함수 (1차 choice: "ask" 및 확인 팝업 2차 choice: "approve" | "original" 공용)
+    const sendCustomExportRequest = async (baseBody, tokens, conditions, textConfirmPayload, isFromConfirmPopup = false) => {
+        if (!isFromConfirmPopup) {
+            setDownloading(true);
+            setDownloadProgress('');
+        }
+        const progress = await connectProgress((msg, pct) => {
+            if (!msg) return;
+            const formatted = pct !== null ? `${msg} (${pct}%)` : msg;
+            if (isFromConfirmPopup) {
+                setTextConfirmModal(prev => ({ ...prev, progressText: formatted }));
+            } else {
+                setDownloadProgress(formatted);
+            }
+        });
+        try {
+            const host = window.API_CONFIG?.API_BASE_URL_DATAMANAGEMENT || window.API_CONFIG?.API_BASE_URL || window.location.origin;
+            const url = `${host.replace(/\/+$/, '')}/export/custom`;
+
+            const authHeaders = {};
+            const matchToken = document.cookie.match(/(?:^|; )TOKEN=([^;]*)/);
+            const token = auth?.token || (matchToken ? decodeURIComponent(matchToken[1]) : null);
+            if (token) authHeaders['Authorization'] = `Bearer ${token}`;
+            if (userId) {
+                authHeaders['X-User-Id'] = userId;
+                try { authHeaders['hrc'] = AES256.Crypto.encryptAES256(String(userId)); } catch (e) { }
+            }
+            const matchAuthToken = document.cookie.match(/(?:^|; )X-Auth-Token=([^;]*)/);
+            if (matchAuthToken) authHeaders['X-Auth-Token'] = decodeURIComponent(matchAuthToken[1]);
+
+            const bodyData = {
+                ...baseBody,
+                connectionId: progress.connectionId,
+                textConfirm: textConfirmPayload
+            };
+
+            const r = await fetch(url, {
+                method: 'POST',
+                headers: { ...authHeaders, 'Content-Type': 'application/json' },
+                body: JSON.stringify(bodyData)
+            });
+
+            const contentType = (r.headers.get('content-type') || '').toLowerCase();
+            if (!r.ok && !contentType.includes('json')) {
+                throw new Error(`HTTP ${r.status}`);
+            }
+            if (!contentType.includes('json')) {
+                const blob = await r.blob();
+                const cd = r.headers.get('content-disposition') || '';
+                const fallbackZip = previewFilename || (fileStem ? (/\.zip$/i.test(fileStem) ? fileStem : `${fileStem}.zip`) : 'download.zip');
+                const downloadFilename = parseExportContentDispositionFilename(cd, fallbackZip);
+
+                const downloadUrl = URL.createObjectURL(blob);
+                const a = document.createElement('a');
+                a.href = downloadUrl;
+                a.download = downloadFilename;
+                document.body.appendChild(a);
+                a.click();
+                a.remove();
+                URL.revokeObjectURL(downloadUrl);
+
+                modal.showAlert("알림", "커스텀 다운로드가 완료되었습니다.");
+                handleCloseAll();
+                return;
+            }
+
+            const j = await r.json();
+
+            // 확인 팝업: 777 이고 resultjson.confirm === true
+            if (String(j?.success) === '777' && j?.resultjson?.confirm === true) {
+                setTextConfirmModal({
+                    isOpen: true,
+                    message: j?.message || '',
+                    items: Array.isArray(j?.resultjson?.items) ? j.resultjson.items : [],
+                    problems: Array.isArray(j?.resultjson?.problems) ? j.resultjson.problems : [],
+                    errorContent: '',
+                    submittingChoice: null,
+                    progressText: '',
+                    baseRequest: baseBody,
+                    tokens,
+                    conditions
+                });
+                return;
+            }
+
+            // 900번이면서 track === 'tool'인 경우 PC 도구 실행
+            if (String(j?.success) === '900' && j?.resultjson?.track === 'tool') {
+                setTextConfirmModal(prev => ({ ...prev, isOpen: false, submittingChoice: null, progressText: '' }));
+                await launchCustomPcTool(tokens, conditions, baseBody.aiOpen === false);
+                return;
+            }
+
+            const ok = String(j?.success) === '777';
+            const msg = j?.resultjson?.errorcontent || j?.errorcontent || j?.message;
+            if (isFromConfirmPopup && !ok) {
+                setTextConfirmModal(prev => ({
+                    ...prev,
+                    errorContent: msg || '다운로드에 실패했습니다.',
+                    submittingChoice: null,
+                    progressText: ''
+                }));
+                return;
+            }
+            modal.showAlert(ok ? "알림" : "오류", msg || (ok ? "요청을 처리했습니다." : "다운로드에 실패했습니다."));
+        } catch (err) {
+            console.warn('custom download error:', err);
+            const fallbackErr = "다운로드에 실패했습니다." + (err?.message ? ` (${err.message})` : '');
+            if (isFromConfirmPopup) {
+                setTextConfirmModal(prev => ({
+                    ...prev,
+                    errorContent: fallbackErr,
+                    submittingChoice: null,
+                    progressText: ''
+                }));
+                return;
+            }
+            modal.showAlert("오류", fallbackErr);
+        } finally {
+            progress.stop();
+            setDownloading(false);
+            setDownloadProgress('');
+        }
+    };
+
     // [받기] 버튼 실행
     const handleDownload = async () => {
         if (downloading) return;
@@ -945,87 +1205,66 @@ const CustomDownloadModal = ({
             return;
         }
 
-        // 서버 직접 생성
-        setDownloading(true);
-        setDownloadProgress('');
-        const progress = await connectProgress((msg, pct) => {
-            if (msg) setDownloadProgress(pct !== null ? `${msg} (${pct}%)` : msg);
+        const baseBody = {
+            pn: modalPn,
+            user: userId,
+            matchId: checkResult?.matchId,
+            gb: tokens.join(','),
+            conditions,
+            ...(shouldSendAiOpenFalse ? { aiOpen: false } : {})
+        };
+
+        await sendCustomExportRequest(baseBody, tokens, conditions, { choice: 'ask' }, false);
+    };
+
+    const handleConfirmModalApprove = async (approvedItems) => {
+        if (!textConfirmModal.baseRequest || textConfirmModal.submittingChoice) return;
+        setTextConfirmModal(prev => ({
+            ...prev,
+            errorContent: '',
+            submittingChoice: 'approve',
+            progressText: '파일 생성 중…'
+        }));
+        await sendCustomExportRequest(
+            textConfirmModal.baseRequest,
+            textConfirmModal.tokens,
+            textConfirmModal.conditions,
+            { choice: 'approve', items: approvedItems },
+            true
+        );
+    };
+
+    const handleConfirmModalOriginal = async () => {
+        if (!textConfirmModal.baseRequest || textConfirmModal.submittingChoice) return;
+        setTextConfirmModal(prev => ({
+            ...prev,
+            errorContent: '',
+            submittingChoice: 'original',
+            progressText: '파일 생성 중…'
+        }));
+        await sendCustomExportRequest(
+            textConfirmModal.baseRequest,
+            textConfirmModal.tokens,
+            textConfirmModal.conditions,
+            { choice: 'original' },
+            true
+        );
+    };
+
+    const handleCloseTextConfirmModal = () => {
+        if (textConfirmModal.submittingChoice) return;
+        setTextConfirmModal({
+            isOpen: false,
+            message: '',
+            items: [],
+            problems: [],
+            errorContent: '',
+            submittingChoice: null,
+            progressText: '',
+            baseRequest: null,
+            tokens: [],
+            conditions: null
         });
-        try {
-            const host = window.API_CONFIG?.API_BASE_URL_DATAMANAGEMENT || window.API_CONFIG?.API_BASE_URL || window.location.origin;
-            const url = `${host.replace(/\/+$/, '')}/export/custom`;
-
-            const authHeaders = {};
-            const matchToken = document.cookie.match(/(?:^|; )TOKEN=([^;]*)/);
-            const token = auth?.token || (matchToken ? decodeURIComponent(matchToken[1]) : null);
-            if (token) authHeaders['Authorization'] = `Bearer ${token}`;
-            if (userId) {
-                authHeaders['X-User-Id'] = userId;
-                try { authHeaders['hrc'] = AES256.Crypto.encryptAES256(String(userId)); } catch (e) { }
-            }
-            const matchAuthToken = document.cookie.match(/(?:^|; )X-Auth-Token=([^;]*)/);
-            if (matchAuthToken) authHeaders['X-Auth-Token'] = decodeURIComponent(matchAuthToken[1]);
-
-            const bodyData = {
-                pn: modalPn,
-                user: userId,
-                matchId: checkResult?.matchId,
-                gb: tokens.join(','),
-                conditions,
-                connectionId: progress.connectionId
-            };
-
-            const r = await fetch(url, {
-                method: 'POST',
-                headers: { ...authHeaders, 'Content-Type': 'application/json' },
-                body: JSON.stringify(bodyData)
-            });
-
-            const contentType = r.headers.get('content-type') || '';
-            if (!r.ok && !contentType.includes('json')) {
-                throw new Error(`HTTP ${r.status}`);
-            }
-            if (!contentType.includes('json')) {
-                const blob = await r.blob();
-                const cd = r.headers.get('content-disposition') || '';
-                const m = /filename\*?=(?:UTF-8'')?"?([^";]+)"?/i.exec(cd);
-                const downloadFilename = m ? decodeURIComponent(m[1]) : (fileStem ? (/\.zip$/i.test(fileStem) ? fileStem : `${fileStem}.zip`) : 'download.zip');
-
-                const matchedCount = r.headers.get('X-Custom-Matched');
-                const refound = r.headers.get('X-Custom-Refound');
-
-                const downloadUrl = URL.createObjectURL(blob);
-                const a = document.createElement('a');
-                a.href = downloadUrl;
-                a.download = downloadFilename;
-                document.body.appendChild(a);
-                a.click();
-                a.remove();
-                URL.revokeObjectURL(downloadUrl);
-
-                modal.showAlert("알림", "커스텀 다운로드가 완료되었습니다.");
-                handleCloseAll();
-                return;
-            }
-
-            const j = await r.json();
-            // 900번이면서 track === 'tool'인 경우 PC 도구 실행
-            if (String(j?.success) === '900' && j?.resultjson?.track === 'tool') {
-                await launchCustomPcTool(tokens, conditions);
-                return;
-            }
-
-            const ok = String(j?.success) === '777';
-            const msg = j?.resultjson?.errorcontent || j?.errorcontent || j?.message;
-            modal.showAlert(ok ? "알림" : "오류", msg || (ok ? "요청을 처리했습니다." : "다운로드에 실패했습니다."));
-        } catch (err) {
-            console.warn('custom download error:', err);
-            modal.showAlert("오류", "다운로드에 실패했습니다." + (err?.message ? ` (${err.message})` : ''));
-        } finally {
-            progress.stop();
-            setDownloading(false);
-            setDownloadProgress('');
-        }
     };
 
     // AND / OR 토글 (행 · 괄호 묶음 공통)
@@ -1227,17 +1466,17 @@ const CustomDownloadModal = ({
         <div className="cd-modal-overlay">
             {/* 메인 모달 컨테이너 */}
             <div className="cd-modal-container">
-                {/* 1. 표준 헤더 */}
+                {/* 1. 표준 헤더 (DownloadModal 표준 헤더와 동일 규격) */}
                 <div className="variable-modal-header" style={{
-                    padding: '18px 26px',
-                    borderBottom: '1px solid #e2e8f0',
+                    padding: '24px 32px 16px 32px',
+                    borderBottom: '1px solid #eee',
                     display: 'flex',
                     alignItems: 'center',
                     justifyContent: 'space-between',
                     backgroundColor: '#ffffff',
                     flexShrink: 0
                 }}>
-                    <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
                         <div style={{ display: 'flex', alignItems: 'center' }}>
                             <div style={{
                                 width: '4px',
@@ -1246,11 +1485,11 @@ const CustomDownloadModal = ({
                                 borderRadius: '4px',
                                 marginRight: '8px'
                             }}></div>
-                            <h3 className="variable-modal-title" style={{ fontSize: '17px', fontWeight: 700, margin: 0, color: '#0f172a' }}>
+                            <h3 className="variable-modal-title">
                                 커스텀 다운로드
                             </h3>
                         </div>
-                        <p className="download-modal-desc" style={{ fontSize: '12.5px', color: '#64748b', margin: 0, paddingLeft: '12px' }}>
+                        <p className="download-modal-desc" style={{ fontSize: '13px', color: '#64748b', margin: 0, paddingLeft: '12px' }}>
                             {[modalPn, modalProjectName].filter(Boolean).join(' · ')}{(modalPn || modalProjectName) ? ' · ' : ''}조건에 맞는 응답만 골라 원하는 형식으로 다운로드합니다.
                         </p>
                     </div>
@@ -1295,7 +1534,7 @@ const CustomDownloadModal = ({
                             </div>
 
                             {contactStates.length === 0 && (
-                                <div className="cd-result-inline-msg">
+                                <div className={`cd-result-inline-msg ${(!statesLoading && statesErrorMsg) ? 'error' : ''}`}>
                                     {statesLoading ? (
                                         <>
                                             <span className="cd-spinner-mini"></span>
@@ -1303,8 +1542,8 @@ const CustomDownloadModal = ({
                                         </>
                                     ) : (
                                         <>
-                                            <AlertCircle size={15} />
-                                            <span>컨택상황 목록을 불러오지 못했습니다.</span>
+                                            <AlertCircle size={15} style={{ flexShrink: 0, marginTop: '1px' }} />
+                                            <span>{statesErrorMsg || '컨택상황 목록을 불러오지 못했습니다.'}</span>
                                         </>
                                     )}
                                 </div>
@@ -1864,12 +2103,23 @@ const CustomDownloadModal = ({
                                 </div>
                             )}
 
-                            {/* 파일 이름 = 서버 fileStem + .zip (화면에서 만들거나 고치지 않음) */}
-                            {statusMode === 'ready' && fileStem && (
+                            {/* [A] 「AI 오픈 적용」 토글 — 오른쪽 형식 칸 아래 (조건 판정과 무관) */}
+                            <AiOpenToggleSection
+                                checked={aiOpenEnabled}
+                                onChange={setAiOpenEnabled}
+                                aiOpenCount={aiOpenCount}
+                                aiOpenNote={aiOpenNote}
+                                statesLoaded={statesLoaded}
+                                disabled={downloading || checkingTool}
+                                compact
+                            />
+
+                            {/* 파일 이름 = 서버 fileStem (+ 꺼짐일 때 _AI오픈미적용) + .zip */}
+                            {statusMode === 'ready' && previewFilename && (
                                 <div className="cd-filename-setting-wrap">
                                     <span className="cd-filename-label">파일 이름</span>
                                     <span className="cd-filename-text">
-                                        {/\.zip$/i.test(fileStem) ? fileStem : `${fileStem}.zip`}
+                                        {previewFilename}
                                     </span>
                                 </div>
                             )}
@@ -1919,7 +2169,7 @@ const CustomDownloadModal = ({
 
                 {/* 3. 표준 모달 푸터 (닫기만) */}
                 <div className="variable-modal-footer" style={{
-                    padding: '12px 26px',
+                    padding: '9px 22px',
                     borderTop: '1px solid #e2e8f0',
                     backgroundColor: '#ffffff',
                     display: 'flex',
@@ -1932,8 +2182,8 @@ const CustomDownloadModal = ({
                         className="upload-cancel-btn"
                         onClick={onClose}
                         style={{
-                            height: '36px',
-                            padding: '0 18px',
+                            height: '32px',
+                            padding: '0 16px',
                             borderRadius: '6px',
                             border: '1px solid #cbd5e1',
                             backgroundColor: '#ffffff',
@@ -1948,6 +2198,20 @@ const CustomDownloadModal = ({
                     </button>
                 </div>
             </div>
+
+            {/* [B] 「출력할 때 확인 팝업」 (CP949 미지원 글자 확인 모달) */}
+            <ExportTextConfirmModal
+                isOpen={textConfirmModal.isOpen}
+                message={textConfirmModal.message}
+                items={textConfirmModal.items}
+                problems={textConfirmModal.problems}
+                errorContent={textConfirmModal.errorContent}
+                submittingChoice={textConfirmModal.submittingChoice}
+                progressText={textConfirmModal.progressText}
+                onApprove={handleConfirmModalApprove}
+                onOriginal={handleConfirmModalOriginal}
+                onClose={handleCloseTextConfirmModal}
+            />
         </div>,
         document.body
     );
