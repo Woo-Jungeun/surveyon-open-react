@@ -171,7 +171,7 @@ const CleaningQuotaConfirmModal = ({
                                             {row.target}
                                             {row.isShort && (
                                                 <span className="cl-short-tag">
-                                                    모자람 −{row.shortage}
+                                                    모자람 -{row.shortage}
                                                 </span>
                                             )}
                                         </span>

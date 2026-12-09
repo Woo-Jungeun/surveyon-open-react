@@ -433,6 +433,16 @@
     color: #16a34a;
 }
 
+.cl-tabbar-status.is-neutral {
+    background: #f8fafc;
+    border-color: #e2e8f0;
+    color: #475569;
+}
+
+.cl-tabbar-status.is-neutral .cl-tabbar-status-icon {
+    color: #64748b;
+}
+
 /* 맵 관리 .tab-btn 과 100% 동일한 탭 스타일 */
 .cl-page .cl-main-tab {
     position: relative;
@@ -621,19 +631,45 @@
     white-space: nowrap;
 }
 
-/* ── SignalR 진행률 바 & 상단 한 줄 상태 ── */
+/* ── SignalR 진행률 바 (재검사/타 탭 상단 슬림 바 & 최초 검사 중앙 집중형 뷰) ── */
+@keyframes clProgressIndeterminate {
+    0% {
+        transform: translateX(-100%);
+    }
+
+    100% {
+        transform: translateX(260%);
+    }
+}
+
+@keyframes clProgressPulseRing {
+    0% {
+        box-shadow: 0 0 0 0 rgba(22, 163, 74, 0.22);
+    }
+
+    70% {
+        box-shadow: 0 0 0 10px rgba(22, 163, 74, 0);
+    }
+
+    100% {
+        box-shadow: 0 0 0 0 rgba(22, 163, 74, 0);
+    }
+}
+
 .cl-progress-strip {
-    margin: 14px 22px 0;
-    padding: 12px 16px;
-    border-radius: 10px;
-    background: #f0fdf4;
+    margin: 14px 24px 0;
+    padding: 11px 16px;
+    border-radius: 11px;
+    background: linear-gradient(90deg, #f0fdf4 0%, #f8fafc 100%);
     border: 1px solid #bbf7d0;
+    box-shadow: 0 1px 3px rgba(22, 163, 74, 0.06);
 }
 
 .cl-progress-meta {
     display: flex;
     align-items: center;
     justify-content: space-between;
+    gap: 12px;
     font-size: 13px;
     color: #166534;
     margin-bottom: 8px;
@@ -644,13 +680,45 @@
     align-items: center;
     gap: 7px;
     font-weight: 600;
+    min-width: 0;
+}
+
+.cl-progress-right {
+    display: inline-flex;
+    align-items: center;
+    gap: 10px;
+    flex-shrink: 0;
 }
 
 .cl-progress-pct {
     font-weight: 700;
+    font-variant-numeric: tabular-nums;
+    color: #15803d;
+}
+
+.cl-page .cl-progress-inline-stop {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    height: 24px;
+    padding: 0 9px;
+    border-radius: 6px;
+    border: 1px solid #fecdd3;
+    background: #ffffff;
+    color: #be123c;
+    font-size: 11.8px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: all 0.15s ease;
+}
+
+.cl-page .cl-progress-inline-stop:hover {
+    background: #fff1f2;
+    border-color: #fda4af;
 }
 
 .cl-progress-track {
+    position: relative;
     height: 7px;
     border-radius: 999px;
     background: #dcfce7;
@@ -660,8 +728,22 @@
 .cl-progress-fill {
     height: 100%;
     border-radius: 999px;
-    background: var(--dm-primary, #16a34a);
-    transition: width 0.25s ease;
+    background: linear-gradient(90deg, #16a34a 0%, #22c55e 100%);
+    transition: width 0.28s ease;
+}
+
+.cl-progress-indeterminate {
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 38%;
+    height: 100%;
+    border-radius: 999px;
+    background: linear-gradient(90deg,
+            rgba(22, 163, 74, 0.15) 0%,
+            #16a34a 50%,
+            rgba(22, 163, 74, 0.15) 100%);
+    animation: clProgressIndeterminate 1.35s ease-in-out infinite;
 }
 
 .cl-status-line {
@@ -795,11 +877,38 @@
 }
 
 .cl-result-tab {
+    position: relative;
     flex: 1;
     min-height: 0;
     display: flex;
     flex-direction: column;
     gap: 12px;
+}
+
+/* 재검사 시 레이아웃 밀림 없이 기존 결과 위에 띄우는 중앙 글래스 진행 오버레이 */
+.cl-run-overlay {
+    position: absolute;
+    inset: -18px -24px -20px;
+    background: rgba(248, 250, 252, 0.72);
+    backdrop-filter: blur(3px);
+    -webkit-backdrop-filter: blur(3px);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 24px;
+    z-index: 30;
+}
+
+/* 제외/유지 직후 자동 새로고침 중에는 레이아웃 점프 없는 3px 상단 엣지 라인만 표시 */
+.cl-deciding-edge-bar {
+    position: relative;
+    width: 100%;
+    height: 3px;
+    margin-bottom: -3px;
+    background: rgba(220, 252, 231, 0.7);
+    overflow: hidden;
+    z-index: 20;
+    flex-shrink: 0;
 }
 
 /* 중첩 외곽 테두리 없는 플랫 섹션 */
@@ -905,6 +1014,102 @@
     height: 38px;
     padding: 0 18px;
     font-size: 14px;
+}
+
+/* 최초 검사 실행 중 중앙 집중형 진행 뷰 */
+.cl-run-hero-card {
+    width: 100%;
+    max-width: 480px;
+    padding: 28px 28px 24px;
+    border-radius: 16px;
+    background: #ffffff;
+    border: 1px solid #e2e8f0;
+    box-shadow: 0 10px 28px -8px rgba(15, 23, 42, 0.08);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    text-align: center;
+}
+
+.cl-run-hero-icon {
+    width: 48px;
+    height: 48px;
+    margin-bottom: 14px;
+    border-radius: 14px;
+    background: #f0fdf4;
+    border: 1px solid #bbf7d0;
+    color: var(--dm-primary, #16a34a);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    animation: clProgressPulseRing 2s infinite;
+}
+
+.cl-run-hero-title {
+    font-size: 16px;
+    font-weight: 700;
+    color: #0f172a;
+    letter-spacing: -0.25px;
+}
+
+.cl-run-hero-progress-box {
+    width: 100%;
+    margin-top: 16px;
+    padding: 12px 14px;
+    border-radius: 10px;
+    background: #f8fafc;
+    border: 1px solid #e2e8f0;
+}
+
+.cl-run-hero-meta {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    margin-bottom: 8px;
+    font-size: 12.8px;
+}
+
+.cl-run-hero-step {
+    color: #334155;
+    font-weight: 600;
+    text-align: left;
+    min-width: 0;
+}
+
+.cl-run-hero-pct {
+    color: var(--dm-primary, #16a34a);
+    font-weight: 800;
+    font-variant-numeric: tabular-nums;
+    flex-shrink: 0;
+}
+
+.cl-run-hero-chips {
+    margin-top: 14px;
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 6px;
+}
+
+.cl-run-hero-chip {
+    display: inline-flex;
+    align-items: center;
+    height: 24px;
+    padding: 0 10px;
+    border-radius: 999px;
+    background: #f8fafc;
+    border: 1px solid #eef2f6;
+    color: #64748b;
+    font-size: 11.8px;
+    font-weight: 500;
+}
+
+.cl-page .cl-btn.cl-run-hero-stop {
+    margin-top: 18px;
+    height: 34px;
+    padding: 0 14px;
+    font-size: 12.8px;
 }
 
 /* ── 검사 결과 1줄: 결론 문장 + 알림 칩 + [항목별 · 점수 분포] 단추 ── */
@@ -1338,24 +1543,34 @@
     color: #0f172a;
 }
 
-/* 알림 칩 클릭 시 레이아웃 밀림 없이 띄우는 말풍선 팝업 */
+/* 알림 칩 호버/클릭 시 레이아웃 밀림 없이 띄우는 말풍선 팝업 */
 .cl-chip-popover {
     position: absolute;
     top: calc(100% + 9px);
     left: 0;
     z-index: 65;
     width: max-content;
-    max-width: min(440px, 78vw);
-    padding: 11px 14px;
-    border-radius: 10px;
+    max-width: min(450px, 78vw);
+    padding: 12px 14px;
+    border-radius: 11px;
     background: #ffffff;
     border: 1px solid #dbe2ea;
     box-shadow: 0 12px 28px rgba(15, 23, 42, 0.12), 0 3px 8px rgba(15, 23, 42, 0.05);
-    font-size: 12.8px;
+    font-size: 12.6px;
     line-height: 1.55;
     color: #334155;
     white-space: pre-line;
     word-break: keep-all;
+}
+
+/* 칩과 팝업 사이 9px 틈새로 마우스를 옮길 때 호버가 끊기지 않도록 투명 브릿지 생성 */
+.cl-chip-popover::after {
+    content: "";
+    position: absolute;
+    top: -12px;
+    left: 0;
+    right: 0;
+    height: 12px;
 }
 
 .cl-chip-popover::before {
@@ -1391,6 +1606,84 @@
     border-top-color: #fda4af;
     border-left-color: #fda4af;
     background: #fffafb;
+}
+
+.cl-chip-popover-list {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+
+.cl-chip-popover-item {
+    position: relative;
+    padding-left: 13px;
+    padding-bottom: 8px;
+    border-bottom: 1px dashed #e2e8f0;
+}
+
+.cl-chip-popover.is-amber .cl-chip-popover-item {
+    border-bottom-color: rgba(245, 158, 11, 0.24);
+}
+
+.cl-chip-popover.is-red .cl-chip-popover-item {
+    border-bottom-color: rgba(244, 63, 94, 0.22);
+}
+
+.cl-chip-popover-item:last-child {
+    padding-bottom: 0;
+    border-bottom: none;
+}
+
+.cl-chip-popover-item::before {
+    content: "";
+    position: absolute;
+    left: 1px;
+    top: 7.5px;
+    width: 4.5px;
+    height: 4.5px;
+    border-radius: 50%;
+    background: #94a3b8;
+}
+
+.cl-chip-popover.is-amber .cl-chip-popover-item::before {
+    background: #d97706;
+}
+
+.cl-chip-popover.is-red .cl-chip-popover-item::before {
+    background: #e11d48;
+}
+
+.cl-chip-popover-footer {
+    margin-top: 10px;
+    padding-top: 8px;
+    border-top: 1px solid #eef2f6;
+    display: flex;
+    justify-content: flex-end;
+}
+
+.cl-page .cl-chip-jump-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+    height: 25px;
+    padding: 0 9px;
+    border-radius: 6px;
+    border: 1px solid #bbf7d0;
+    background: #f0fdf4;
+    color: #15803d;
+    font-size: 11.8px;
+    font-weight: 700;
+    cursor: pointer;
+    transition: all 0.14s ease;
+}
+
+.cl-page .cl-chip-jump-btn:hover {
+    background: #dcfce7;
+    border-color: #86efac;
+    color: #166534;
 }
 
 /* ── 항목별 · 점수 분포 (박스 속 박스 제거 · 단일 소프트 패널 + 중앙 구분선) ── */
@@ -2386,7 +2679,7 @@
     align-items: center;
     gap: 6px;
     height: 25px;
-    padding: 0 9px;
+    padding: 0 4px 0 9px;
     border-radius: 6px;
     background: #f8fafc;
     border: 1px solid #e2e8f0;
@@ -2400,8 +2693,16 @@
 }
 
 .cl-ded-pts {
+    display: inline-flex;
+    align-items: center;
+    height: 19px;
+    padding: 0 6px;
+    border-radius: 4px;
+    background: #fff1f2;
     color: #e11d48;
+    font-size: 11.5px;
     font-weight: 700;
+    letter-spacing: -0.2px;
     font-variant-numeric: tabular-nums;
 }
 
@@ -2518,45 +2819,130 @@
     color: #15803d;
 }
 
-/* 일괄 결정 하단 막대 (목록 카드 하단 고정) */
-.cl-bulk-bar {
+/* 일괄 결정 하단 플로팅 액션 바 (라이트 서피스 · 중앙 정렬) */
+@keyframes clBulkSlideUp {
+    from {
+        opacity: 0;
+        transform: translateY(8px);
+    }
+
+    to {
+        opacity: 1;
+        transform: translateY(0);
+    }
+}
+
+.cl-bulk-bar-wrap {
     flex-shrink: 0;
-    margin-top: 10px;
-    padding: 10px 15px;
-    border-radius: 10px;
-    background: #0f172a;
-    color: #ffffff;
+    display: flex;
+    justify-content: center;
+    padding-top: 8px;
+}
+
+.cl-bulk-bar {
+    width: fit-content;
+    max-width: 100%;
+    padding: 8px 10px 8px 12px;
+    border-radius: 12px;
+    background: #ffffff;
+    border: 1px solid #cbd5e1;
+    color: #0f172a;
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    justify-content: space-between;
+    justify-content: center;
     gap: 12px;
-    box-shadow: 0 6px 18px rgba(15, 23, 42, 0.16);
+    box-shadow:
+        0 10px 26px -6px rgba(15, 23, 42, 0.14),
+        0 2px 6px -1px rgba(15, 23, 42, 0.06);
+    animation: clBulkSlideUp 0.18s cubic-bezier(0.16, 1, 0.3, 1);
     z-index: 15;
 }
 
 .cl-bulk-left {
-    display: flex;
+    display: inline-flex;
     align-items: center;
-    gap: 10px;
-    font-size: 13.5px;
+    gap: 8px;
+    font-size: 13px;
+}
+
+.cl-bulk-count-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    height: 28px;
+    padding: 0 11px;
+    border-radius: 999px;
+    background: #f0fdf4;
+    border: 1px solid #bbf7d0;
+    color: #15803d;
+    font-size: 12.8px;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
 }
 
 .cl-page .cl-bulk-clear {
-    border: none;
-    background: rgba(255, 255, 255, 0.14);
-    color: #e2e8f0;
-    font-size: 12px;
-    padding: 4px 9px;
-    border-radius: 6px;
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    height: 28px;
+    border: 1px solid transparent;
+    background: transparent;
+    color: #64748b;
+    font-size: 12.3px;
+    font-weight: 600;
+    padding: 0 8px;
+    border-radius: 7px;
     cursor: pointer;
+    transition: all 0.14s ease;
+    white-space: nowrap;
+}
+
+.cl-page .cl-bulk-clear:hover {
+    background: #f1f5f9;
+    color: #0f172a;
+}
+
+.cl-bulk-divider {
+    width: 1px;
+    height: 20px;
+    background: #e2e8f0;
+    flex-shrink: 0;
 }
 
 .cl-bulk-actions {
-    display: flex;
+    display: inline-flex;
     flex-wrap: wrap;
     align-items: center;
-    gap: 8px;
+    gap: 7px;
+}
+
+.cl-bulk-bar .cl-bulk-code-select {
+    width: 248px;
+}
+
+.cl-bulk-bar .cl-kendo-dropdown,
+.cl-bulk-bar .cl-kendo-dropdown.k-dropdownlist,
+.cl-bulk-bar .cl-kendo-dropdown.k-picker,
+.cl-bulk-bar .cl-kendo-dropdown.k-picker-solid {
+    height: 34px !important;
+    min-height: 34px !important;
+    border-radius: 8px !important;
+    background-color: #f8fafc !important;
+    border-color: #cbd5e1 !important;
+}
+
+.cl-bulk-bar .cl-kendo-dropdown:hover {
+    background-color: #ffffff !important;
+    border-color: #94a3b8 !important;
+}
+
+.cl-page .cl-bulk-bar .cl-btn {
+    height: 34px;
+    padding: 0 14px;
+    border-radius: 8px;
+    font-size: 13px;
 }
 
 /* ============================================================================
@@ -2582,6 +2968,33 @@
     .cl-criteria-top-grid {
         grid-template-columns: 1fr;
     }
+}
+
+.cl-criteria-card {
+    display: flex;
+    flex-direction: column;
+}
+
+.cl-card-head-between {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 12px;
+}
+
+.cl-card-head-meta {
+    display: inline-flex;
+    align-items: center;
+    height: 22px;
+    padding: 0 8px;
+    border-radius: 6px;
+    background: #f8fafc;
+    border: 1px solid #e2e8f0;
+    color: #64748b;
+    font-size: 11.3px;
+    font-weight: 600;
+    white-space: nowrap;
+    flex-shrink: 0;
 }
 
 .cl-card-head-icon-row {
@@ -2683,6 +3096,12 @@
     border-color: #fde68a;
 }
 
+.cl-threshold-band.is-green {
+    background: #f0fdf4;
+    border-color: #bbf7d0;
+    min-height: 54px;
+}
+
 .cl-threshold-name {
     width: 64px;
     font-size: 13px;
@@ -2695,6 +3114,17 @@
 
 .cl-threshold-band.is-amber .cl-threshold-name {
     color: #b45309;
+}
+
+.cl-threshold-band.is-green .cl-threshold-name {
+    color: #15803d;
+}
+
+.cl-threshold-static-val {
+    font-size: 13px;
+    font-weight: 600;
+    color: #166534;
+    font-variant-numeric: tabular-nums;
 }
 
 .cl-threshold-input {
@@ -2712,6 +3142,7 @@
     outline: none;
     box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
     transition: border-color 0.15s ease, box-shadow 0.15s ease;
+    appearance: textfield;
     -moz-appearance: textfield;
 }
 
@@ -2728,8 +3159,8 @@
 }
 
 .cl-threshold-input:focus {
-    border-color: var(--dm-primary, #16a34a);
-    box-shadow: 0 0 0 3px rgba(22, 163, 74, 0.12);
+    border-color: #94a3b8;
+    box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
 }
 
 .cl-threshold-input:focus::placeholder {
@@ -2767,17 +3198,25 @@
     color: #b45309;
 }
 
+.cl-threshold-band.is-green .cl-threshold-range {
+    background: rgba(255, 255, 255, 0.9);
+    border: 1px solid #bbf7d0;
+    color: #15803d;
+}
+
 .cl-ruler-wrap {
-    margin-top: 18px;
+    margin-top: auto;
+    padding-top: 18px;
 }
 
 .cl-ruler-bar {
     display: flex;
+    gap: 2px;
     width: 100%;
     height: 10px;
     border-radius: 999px;
     overflow: hidden;
-    background: #f1f5f9;
+    background: #ffffff;
 }
 
 .cl-ruler-seg {
@@ -2786,11 +3225,11 @@
 }
 
 .cl-ruler-seg.is-pink {
-    background-color: #d94668;
+    background-color: #f43f5e;
 }
 
 .cl-ruler-seg.is-amber {
-    background-color: #b7791f;
+    background-color: #f59e0b;
 }
 
 .cl-ruler-seg.is-green {
@@ -2957,17 +3396,21 @@
 }
 
 .cl-last-badge.is-pink {
-    background: #fceef2;
-    color: #c81e51;
+    background: #fff1f2;
+    border: 1px solid #fecdd3;
+    color: #be123c;
 }
 
-.cl-last-badge.is-green {
-    background: #dcfce7;
-    color: #15803d;
+.cl-last-badge.is-zero {
+    background: transparent;
+    color: #94a3b8;
+    font-weight: 500;
+    padding: 0 6px;
 }
 
 .cl-last-badge.is-gray {
-    background: #f1f5f9;
+    background: #f8fafc;
+    border: 1px solid #e2e8f0;
     color: #64748b;
 }
 
@@ -3311,76 +3754,51 @@
     flex-shrink: 0;
 }
 
-.cl-page .cl-criteria-save-bar {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 16px;
-    padding: 12px 18px;
-    border-radius: 10px;
-    background: #f8fafc;
-    border: 1px solid #e2e8f0;
-    transition: background-color 0.16s ease, border-color 0.16s ease;
-}
-
-.cl-page .cl-criteria-save-bar.is-dirty {
-    background: #fffbeb;
-    border-color: #fde68a;
-}
-
-.cl-page .cl-criteria-save-status {
-    display: flex;
-    align-items: center;
-    min-width: 0;
-}
-
-.cl-page .cl-dirty-text {
+/* 기준 탭 상단 헤더(DataHeader) 우측 변경/저장 상태 캡슐 & [기준 저장] 단추 */
+.cl-page .cl-header-criteria-pill {
     display: inline-flex;
-    flex-direction: row;
     align-items: center;
-    gap: 7px;
-    font-size: 12.8px;
+    gap: 5px;
+    height: 28px;
+    max-width: 460px;
+    padding: 0 11px;
+    border-radius: 999px;
+    font-size: 12.2px;
     font-weight: 600;
-    line-height: 1.4;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.cl-page .cl-header-criteria-pill > span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.cl-page .cl-header-criteria-pill.is-dirty {
+    background: #fffbeb;
+    border: 1px solid #fcd34d;
     color: #b45309;
 }
 
-.cl-page .cl-dirty-text strong {
-    font-weight: 700;
-    color: #92400e;
-}
-
-.cl-page .cl-save-status-icon {
-    display: inline-block;
-    vertical-align: middle;
-    flex-shrink: 0;
-    color: #d97706;
-}
-
-.cl-save-idle-text {
-    font-size: 12.5px;
-    color: #64748b;
-}
-
-.cl-save-result-text {
-    font-size: 12.8px;
-    font-weight: 600;
+.cl-page .cl-header-criteria-pill.is-ok {
+    background: #f0fdf4;
+    border: 1px solid #bbf7d0;
     color: #15803d;
 }
 
-.cl-save-result-text.is-warn {
+.cl-page .cl-header-criteria-pill.is-warn {
+    background: #fffbeb;
+    border: 1px solid #fcd34d;
     color: #b45309;
 }
 
-.cl-save-result-text.is-err {
+.cl-page .cl-header-criteria-pill.is-err {
+    background: #fff1f2;
+    border: 1px solid #fecdd3;
     color: #be123c;
-}
-
-.cl-page .cl-save-btn {
-    height: 36px;
-    padding: 0 16px;
-    gap: 6px;
-    flex-shrink: 0;
 }
 
 .cl-page .cl-btn.cl-btn-save-idle {
@@ -3514,9 +3932,10 @@
     flex: 1;
     min-height: 0;
     overflow-y: auto;
-    padding-right: 4px;
+    padding: 2px 6px 8px 0;
     display: flex;
     flex-direction: column;
+    gap: 8px;
 }
 
 .cl-page .cl-history-empty {
@@ -3526,20 +3945,21 @@
 }
 
 .cl-page .cl-history-row {
-    padding: 12px 4px;
-    border-bottom: 1px solid #f1f5f9;
+    padding: 12px 16px;
+    border-radius: 9px;
+    border: 1px solid #dbe2ea;
+    background: #ffffff;
+    box-shadow: 0 1px 2px rgba(15, 23, 42, 0.03);
     display: flex;
     flex-direction: column;
-    gap: 5px;
+    gap: 6px;
     flex-shrink: 0;
+    transition: background-color 0.14s ease, border-color 0.14s ease;
 }
 
-.cl-page .cl-history-row:first-child {
-    padding-top: 4px;
-}
-
-.cl-page .cl-history-row:last-child {
-    border-bottom: none;
+.cl-page .cl-history-row:hover {
+    background: #f8fafc;
+    border-color: #cbd5e1;
 }
 
 .cl-page .cl-history-meta {

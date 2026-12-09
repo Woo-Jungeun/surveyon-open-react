@@ -166,7 +166,9 @@ function triggerBlobDownload(blob, filename) {
  * SignalR /hubs/task-progress 연결 생성
  * - 이벤트: "ReceiveProgress" { message, percent }
  */
-export async function connectCleaningProgressHub(onProgress) {
+export async function connectCleaningProgressHub(onProgress, signal) {
+    if (signal?.aborted) return null;
+    let connection = null;
     try {
         const baseUrl =
             (typeof window !== "undefined" &&
@@ -178,14 +180,14 @@ export async function connectCleaningProgressHub(onProgress) {
             hubUrl = `${window.location.origin}${hubUrl}`;
         }
 
-        const connection = new signalR.HubConnectionBuilder()
+        connection = new signalR.HubConnectionBuilder()
             .withUrl(hubUrl)
             .withAutomaticReconnect()
             .configureLogging(signalR.LogLevel.None)
             .build();
 
         connection.on("ReceiveProgress", (...args) => {
-            if (typeof onProgress !== "function") return;
+            if (signal?.aborted || typeof onProgress !== "function") return;
             let message = "";
             let percent = 0;
             if (args.length === 1 && args[0] && typeof args[0] === "object") {
@@ -206,10 +208,42 @@ export async function connectCleaningProgressHub(onProgress) {
             });
         });
 
-        await connection.start();
+        let abortHandler = null;
+        const abortPromise = new Promise((resolve) => {
+            if (!signal) return;
+            if (signal.aborted) {
+                resolve("aborted");
+                return;
+            }
+            abortHandler = () => resolve("aborted");
+            signal.addEventListener("abort", abortHandler, { once: true });
+        });
+
+        const timeoutPromise = new Promise((resolve) => {
+            setTimeout(() => resolve("timeout"), 4000);
+        });
+
+        const startResult = await Promise.race([
+            connection.start().then(() => "started"),
+            abortPromise,
+            timeoutPromise,
+        ]);
+
+        if (abortHandler && signal) {
+            signal.removeEventListener("abort", abortHandler);
+        }
+
+        if (startResult !== "started" || signal?.aborted) {
+            connection.stop().catch(() => { });
+            return null;
+        }
+
         return connection;
     } catch (e) {
-        console.warn("[Cleaning SignalR] 연결 실패 (진행률 없이 계속 진행):", e);
+        connection?.stop?.().catch(() => { });
+        if (!signal?.aborted) {
+            console.warn("[Cleaning SignalR] 연결 실패 (진행률 없이 계속 진행):", e);
+        }
         return null;
     }
 }
@@ -220,8 +254,8 @@ export async function connectCleaningProgressHub(onProgress) {
 // ============================================================================
 
 /** 1. 탭 열 때 · [검사] 앞 · 저장 뒤 */
-export function postCleaningStatus({ pn, user }) {
-    return postCleaningJson("/cleaning/status", { pn, user });
+export function postCleaningStatus({ pn, user }, signal) {
+    return postCleaningJson("/cleaning/status", { pn, user }, { signal });
 }
 
 /** 2. [검사] · 정하기 뒤 새로 그릴 때 */

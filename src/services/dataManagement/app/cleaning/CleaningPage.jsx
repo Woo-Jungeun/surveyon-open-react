@@ -128,8 +128,11 @@ const CleaningPage = () => {
     const [topBanner, setTopBanner] = useState(null); // { tone: 'ok'|'warn'|'err', text: string }
 
     useEffect(() => {
-        if (topBanner?.tone !== "ok") return undefined;
-        const timer = setTimeout(() => setTopBanner(null), 3500);
+        if (topBanner?.tone !== "ok" && topBanner?.tone !== "neutral") {
+            return undefined;
+        }
+        const delayMs = topBanner.tone === "neutral" ? 2500 : 3500;
+        const timer = setTimeout(() => setTopBanner(null), delayMs);
         return () => clearTimeout(timer);
     }, [topBanner]);
 
@@ -138,12 +141,16 @@ const CleaningPage = () => {
     const [runProgress, setRunProgress] = useState({ percent: 0, message: "" });
     const runAbortRef = useRef(null);
     const runHubRef = useRef(null);
+    const runSeqRef = useRef(0);
     const [runData, setRunData] = useState(null);
     const [runDataPn, setRunDataPn] = useState("");
 
     // 검사 결과 탭 내부 UI 상태
     const [expandedChipKey, setExpandedChipKey] = useState(null);
+    const [hoveredChipKey, setHoveredChipKey] = useState(null);
+    const chipHoverTimerRef = useRef(null);
     const chipsWrapRef = useRef(null);
+    const pairsCardRef = useRef(null);
     const [distOpen, setDistOpen] = useState(true); // 처음부터 펼쳐 둠
     const [listSubTab, setListSubTab] = useState("check"); // 'check' | 'exclude' | 'done' | 'all'
     const [pidSearch, setPidSearch] = useState("");
@@ -235,7 +242,6 @@ const CleaningPage = () => {
         offSet: new Set(),
     });
     const [isSavingCriteria, setIsSavingCriteria] = useState(false);
-    const [criteriaSaveNotice, setCriteriaSaveNotice] = useState(null); // { tone, text }
 
     // 신뢰도 문항 짝 상태 (설문 번호가 바뀌면 반드시 초기화)
     const [pairsState, setPairsState] = useState({
@@ -304,6 +310,7 @@ const CleaningPage = () => {
     // 언마운트 시 진행 중인 요청 및 SignalR 정리
     useEffect(() => {
         return () => {
+            clearTimeout(chipHoverTimerRef.current);
             runAbortRef.current?.abort?.();
             drawerAbortRef.current?.abort?.();
             runHubRef.current?.stop?.().catch(() => { });
@@ -351,13 +358,20 @@ const CleaningPage = () => {
      */
     useEffect(() => {
         // 진행 중인 요청 정리
+        runSeqRef.current += 1;
         runAbortRef.current?.abort?.();
+        runAbortRef.current = null;
+        runHubRef.current?.stop?.().catch(() => { });
+        runHubRef.current = null;
+        setIsRunning(false);
         drawerAbortRef.current?.abort?.();
 
         setRunData(null);
         setRunDataPn("");
         setTopBanner(null);
+        clearTimeout(chipHoverTimerRef.current);
         setExpandedChipKey(null);
+        setHoveredChipKey(null);
         setDistOpen(true);
         setListSubTab("check");
         setPidSearch("");
@@ -366,9 +380,7 @@ const CleaningPage = () => {
         setSelectedPids([]);
         setBulkCode("");
         setDrawerState({ open: false, pid: "", loading: false, data: null, error: "" });
-        setCriteriaSaveNotice(null);
-
-        // 주의: 다른 설문의 짝 목록으로 저장되는 사고 방지 + 요약 1장 문서 비우기
+        // 설문 변경 시 이전 설문의 펼친 짝 · 요약 1장 문서 · 기록 상태 초기화
         setPairsState({
             loading: false,
             loaded: false,
@@ -489,69 +501,82 @@ const CleaningPage = () => {
                 return;
             }
 
-            setIsRunning(true);
-            setRunProgress({ percent: 0, message: "" });
-            if (!preserveBanner) {
-                setCriteriaSaveNotice(null);
-            }
+            // 이전 실행이 남아 있으면 먼저 중단하고 새 AbortController 를 0% 시작 시점부터 즉시 등록
+            runAbortRef.current?.abort?.();
+            runHubRef.current?.stop?.().catch(() => { });
+            runHubRef.current = null;
 
-            // 1) [검사] 전 status 확인 (904 면 멈춤)
-            if (!skipPreStatus) {
-                const stRes = await postCleaningStatus({ pn: currentPn, user: userId });
-                if (!applyStatusResult(stRes, false)) {
-                    setIsRunning(false);
-                    return;
-                }
-            }
-
-            // 2) SignalR 연결
-            let connection = null;
-            let connectionId = "";
-            try {
-                connection = await connectCleaningProgressHub(({ message, percent }) => {
-                    setRunProgress({
-                        percent,
-                        message: message || "",
-                    });
-                });
-                runHubRef.current = connection;
-                connectionId = connection?.connectionId || "";
-            } catch {
-                // SignalR 실패 시에도 검사 API는 정상 진행
-            }
-
-            // 3) 요청 본문 조립 (빈 점수 칸은 보내지 않음 · oneEnough / skip 은 늘 빈 배열)
+            const runId = ++runSeqRef.current;
             const abortController = new AbortController();
             runAbortRef.current = abortController;
 
-            const payload = {
-                pn: currentPn,
-                user: userId,
-                connectionId,
-                oneEnough: [],
-                skip: [],
-            };
+            setIsRunning(true);
+            setRunProgress({ percent: 0, message: "" });
 
-            if (excludeInput.trim() !== "" && Number.isFinite(Number(excludeInput.trim()))) {
-                payload.excludeBelow = Number(excludeInput.trim());
-            }
-            if (checkInput.trim() !== "" && Number.isFinite(Number(checkInput.trim()))) {
-                payload.checkBelow = Number(checkInput.trim());
-            }
-            if (settingsEnabled) {
-                payload.off = Array.from(offBranches).map((branch) => ({
-                    branch,
-                    reason: "",
-                }));
-            }
+            let connection = null;
 
             try {
+                // 1) [검사] 전 status 확인 (904 면 멈춤 · 중지 시 즉시 종료)
+                if (!skipPreStatus) {
+                    const stRes = await postCleaningStatus(
+                        { pn: currentPn, user: userId },
+                        abortController.signal
+                    );
+                    if (stRes.canceled || abortController.signal.aborted || runSeqRef.current !== runId) {
+                        return;
+                    }
+                    if (!applyStatusResult(stRes, false)) {
+                        return;
+                    }
+                }
+
+                // 2) SignalR 연결 (중지 신호 및 4초 타임아웃과 경합해 0% 단계에서도 즉시 중지 가능)
+                let connectionId = "";
+                try {
+                    connection = await connectCleaningProgressHub(
+                        ({ message, percent }) => {
+                            if (abortController.signal.aborted || runSeqRef.current !== runId) return;
+                            setRunProgress({
+                                percent,
+                                message: message || "",
+                            });
+                        },
+                        abortController.signal
+                    );
+                    if (abortController.signal.aborted || runSeqRef.current !== runId) {
+                        connection?.stop?.().catch(() => { });
+                        return;
+                    }
+                    runHubRef.current = connection;
+                    connectionId = connection?.connectionId || "";
+                } catch {
+                    // SignalR 실패 시에도 검사 API는 정상 진행
+                }
+
+                // 3) 요청 본문 조립 (빈 점수 칸은 보내지 않음 · oneEnough / skip 은 늘 빈 배열)
+                const payload = {
+                    pn: currentPn,
+                    user: userId,
+                    connectionId,
+                    oneEnough: [],
+                    skip: [],
+                };
+
+                if (excludeInput.trim() !== "" && Number.isFinite(Number(excludeInput.trim()))) {
+                    payload.excludeBelow = Number(excludeInput.trim());
+                }
+                if (checkInput.trim() !== "" && Number.isFinite(Number(checkInput.trim()))) {
+                    payload.checkBelow = Number(checkInput.trim());
+                }
+                if (settingsEnabled) {
+                    payload.off = Array.from(offBranches).map((branch) => ({
+                        branch,
+                        reason: "",
+                    }));
+                }
+
                 const res = await postCleaningRun(payload, abortController.signal);
-                if (res.canceled) {
-                    setTopBanner({
-                        tone: "warn",
-                        text: "검사를 중지했습니다.",
-                    });
+                if (res.canceled || abortController.signal.aborted || runSeqRef.current !== runId) {
                     return;
                 }
 
@@ -604,18 +629,22 @@ const CleaningPage = () => {
 
                 if (rj?.criteriaSaved) {
                     postCleaningStatus({ pn: currentPn, user: userId }).then((st) => {
-                        if (st.ok) applyStatusResult(st, false);
+                        if (st.ok && runSeqRef.current === runId) applyStatusResult(st, false);
                     });
                 }
             } finally {
-                runAbortRef.current = null;
                 if (connection) {
                     connection.stop().catch(() => { });
                     if (runHubRef.current === connection) {
                         runHubRef.current = null;
                     }
                 }
-                setIsRunning(false);
+                if (runAbortRef.current === abortController) {
+                    runAbortRef.current = null;
+                }
+                if (runSeqRef.current === runId) {
+                    setIsRunning(false);
+                }
             }
         },
         [
@@ -632,7 +661,20 @@ const CleaningPage = () => {
     );
 
     const handleAbortRun = () => {
-        runAbortRef.current?.abort?.();
+        runSeqRef.current += 1;
+        const activeAbort = runAbortRef.current;
+        runAbortRef.current = null;
+        activeAbort?.abort?.();
+
+        const activeHub = runHubRef.current;
+        runHubRef.current = null;
+        activeHub?.stop?.().catch(() => { });
+
+        setIsRunning(false);
+        setTopBanner({
+            tone: "neutral",
+            text: "검사를 중지했습니다",
+        });
     };
 
     // ─── [오탈자 엑셀] (머리 줄) ─────────────────────────────────
@@ -890,7 +932,6 @@ const CleaningPage = () => {
     const handleSaveCriteriaAndPairs = async () => {
         if (!currentPn || !userId || isSavingCriteria) return;
         setIsSavingCriteria(true);
-        setCriteriaSaveNotice(null);
 
         try {
             // ① POST /cleaning/settings/save (빈 점수 칸은 placeholder 값으로 채워 보냄)
@@ -907,15 +948,15 @@ const CleaningPage = () => {
 
             // ① 이 실패하면 ② 는 보내지 않는다
             if (!res1.ok) {
-                setCriteriaSaveNotice({
-                    tone: "err",
-                    text: res1.errorcontent || res1.message,
-                });
+                modal.showErrorAlert(
+                    "알림",
+                    res1.errorcontent || res1.message || "기준을 저장하지 못했습니다."
+                );
                 return;
             }
 
-            let combinedMsg = `✓ ${res1.message}`;
-            let finalTone = "ok";
+            let combinedMsg = res1.message || "기준을 저장했습니다.";
+            let hasPairError = false;
 
             // ② 짝을 펼쳤고(그 목록의 pn 이 지금 pn 과 같고) kept 짝이 있으면 /cleaning/pairs 저장
             const keptPairs =
@@ -930,14 +971,14 @@ const CleaningPage = () => {
                     enabled: Array.from(enabledPairKeys),
                 });
                 if (res2.ok) {
-                    combinedMsg += " · 신뢰도 문항 짝도 저장했습니다";
+                    combinedMsg += "\n신뢰도 문항 짝도 함께 저장했습니다.";
                     setPairsState((prev) => ({
                         ...prev,
                         baselineEnabledKeys: new Set(enabledPairKeys),
                     }));
                 } else {
-                    finalTone = "warn";
-                    combinedMsg += ` · ⚠ 신뢰도 문항 짝은 저장하지 못했습니다: ${res2.errorcontent || res2.message
+                    hasPairError = true;
+                    combinedMsg += `\n신뢰도 문항 짝은 저장하지 못했습니다: ${res2.errorcontent || res2.message
                         }`;
                 }
             }
@@ -956,10 +997,11 @@ const CleaningPage = () => {
                 setCheckInput("");
             }
 
-            setCriteriaSaveNotice({
-                tone: finalTone,
-                text: combinedMsg,
-            });
+            if (hasPairError) {
+                modal.showErrorAlert("알림", combinedMsg);
+            } else {
+                modal.showAlert("알림", combinedMsg);
+            }
         } finally {
             setIsSavingCriteria(false);
         }
@@ -1291,6 +1333,7 @@ const CleaningPage = () => {
                     tone: "gray",
                     label: `미검사 안내 ${notCheckedArr.length}건`,
                     detail: notCheckedArr.join("\n"),
+                    items: notCheckedArr,
                 });
             }
 
@@ -1306,7 +1349,20 @@ const CleaningPage = () => {
                 });
             }
         }
-        return chips;
+        return chips.map((c) => {
+            const items =
+                Array.isArray(c.items) && c.items.length > 0
+                    ? c.items
+                    : String(c.detail || "")
+                        .split("\n")
+                        .map((line) => line.trim())
+                        .filter(Boolean);
+            return {
+                ...c,
+                items,
+                hasPairsJump: String(c.detail || "").includes("신뢰도 문항 짝"),
+            };
+        });
     }, [hasCurrentRun, runData, statusData?.compare, counts.profane]);
 
     // 목록 탭 + PID 검색 + 쿼터 칸 필터 적용
@@ -1395,26 +1451,223 @@ const CleaningPage = () => {
         Math.abs(effectiveCheck - effectiveExclude) <= 4;
 
     const isLocked = Boolean(lockState);
+    const isCenteredHeroRunning = isRunning && !isDeciding && activeTab === "result";
     const showTypoExcelBtn = activeTab === "result";
+    const showCriteriaHeaderArea = activeTab === "criteria" && !isLocked && Boolean(currentPn);
+    const showCriteriaSaveBtn = showCriteriaHeaderArea && (dirtyCount > 0 || isSavingCriteria);
     const hideHeaderRunBtn =
         !isRunning &&
         !isLocked &&
         Boolean(currentPn) &&
         !hasCurrentRun &&
         activeTab === "result";
+    const showHeaderStopBtn = isRunning && !isDeciding && activeTab !== "result";
+    const showHeaderBusyBtn = isCenteredHeroRunning && hasCurrentRun;
     const showHeaderRunBtn = activeTab === "result" && !isRunning && !hideHeaderRunBtn;
-    const showHeaderDivider = showTypoExcelBtn && (isRunning || showHeaderRunBtn);
+    const showHeaderDivider =
+        (showTypoExcelBtn && (showHeaderStopBtn || showHeaderBusyBtn || showHeaderRunBtn)) ||
+        (showCriteriaSaveBtn && showHeaderStopBtn);
+
+    const handleJumpToPairsFromChip = () => {
+        clearTimeout(chipHoverTimerRef.current);
+        setExpandedChipKey(null);
+        setHoveredChipKey(null);
+        setActiveTab("criteria");
+        if (pairsState.loaded && pairsState.pn === currentPn) {
+            setPairsExpanded(true);
+        } else if (!pairsState.loading) {
+            handleLoadPairs();
+        }
+        setTimeout(() => {
+            pairsCardRef.current?.scrollIntoView?.({
+                behavior: "smooth",
+                block: "nearest",
+            });
+        }, 80);
+    };
+
+    const renderAlertChip = (chip) => {
+        const isPinned = expandedChipKey === chip.key;
+        const isOpen = isPinned || hoveredChipKey === chip.key;
+        const multiItems = Array.isArray(chip.items) && chip.items.length > 1;
+
+        return (
+            <div
+                key={chip.key}
+                className="cl-chip-item-wrap"
+                onMouseEnter={() => {
+                    clearTimeout(chipHoverTimerRef.current);
+                    setHoveredChipKey(chip.key);
+                }}
+                onMouseLeave={() => {
+                    clearTimeout(chipHoverTimerRef.current);
+                    chipHoverTimerRef.current = setTimeout(() => {
+                        setHoveredChipKey((prev) =>
+                            prev === chip.key ? null : prev
+                        );
+                    }, 130);
+                }}
+            >
+                <button
+                    type="button"
+                    className={`cl-alert-chip is-${chip.tone} ${isOpen ? "is-open" : ""}`}
+                    onClick={() => {
+                        clearTimeout(chipHoverTimerRef.current);
+                        if (isPinned) {
+                            setExpandedChipKey(null);
+                            setHoveredChipKey(null);
+                        } else {
+                            setExpandedChipKey(chip.key);
+                        }
+                    }}
+                >
+                    {chip.tone === "gray" ? (
+                        <Info size={12.5} />
+                    ) : (
+                        <AlertTriangle size={12.5} />
+                    )}
+                    <span>{chip.label}</span>
+                    <ChevronDown
+                        size={12.5}
+                        className={`cl-chip-chevron ${isOpen ? "is-rot" : ""}`}
+                    />
+                </button>
+                {isOpen && (
+                    <div
+                        className={`cl-chip-popover is-${chip.tone}`}
+                        role="tooltip"
+                    >
+                        {multiItems ? (
+                            <ul className="cl-chip-popover-list">
+                                {chip.items.map((itemText, idx) => (
+                                    <li
+                                        key={idx}
+                                        className="cl-chip-popover-item"
+                                    >
+                                        {itemText}
+                                    </li>
+                                ))}
+                            </ul>
+                        ) : (
+                            <div>{chip.detail}</div>
+                        )}
+                        {chip.hasPairsJump && (
+                            <div className="cl-chip-popover-footer">
+                                <button
+                                    type="button"
+                                    className="cl-chip-jump-btn"
+                                    onClick={handleJumpToPairsFromChip}
+                                >
+                                    <span>기준 탭 · 신뢰도 문항 짝 열기</span>
+                                    <ChevronRight size={13} />
+                                </button>
+                            </div>
+                        )}
+                    </div>
+                )}
+            </div>
+        );
+    };
+
+    const renderRunHeroCard = () => (
+        <div className="cl-run-hero-card">
+            <div className="cl-run-hero-icon">
+                <Loader2 size={22} className="cl-spin" />
+            </div>
+            <div className="cl-run-hero-title">
+                응답 신뢰도 검사를 진행하고 있습니다
+            </div>
+            <div className="cl-run-hero-progress-box">
+                <div className="cl-run-hero-meta">
+                    <span className="cl-run-hero-step">
+                        {runProgress.message ||
+                            "응답 데이터를 불러와 항목별 점수를 계산하고 있습니다..."}
+                    </span>
+                    <span className="cl-run-hero-pct">
+                        {Math.round(runProgress.percent)}%
+                    </span>
+                </div>
+                <div className="cl-progress-track">
+                    {runProgress.percent <= 2 ? (
+                        <div className="cl-progress-indeterminate" />
+                    ) : (
+                        <div
+                            className="cl-progress-fill"
+                            style={{
+                                width: `${runProgress.percent}%`,
+                            }}
+                        />
+                    )}
+                </div>
+            </div>
+            <div className="cl-run-hero-chips">
+                {[
+                    "응답 시간",
+                    "응답 패턴",
+                    "주관식 응답",
+                    "응답 일관성",
+                    "복사 · 중복",
+                ].map((item) => (
+                    <span key={item} className="cl-run-hero-chip">
+                        {item}
+                    </span>
+                ))}
+            </div>
+            <button
+                type="button"
+                className="cl-btn cl-btn-stop cl-run-hero-stop"
+                onClick={handleAbortRun}
+            >
+                <Square size={13} />
+                <span>검사 중지</span>
+            </button>
+        </div>
+    );
 
     return (
         <div className="cl-page">
-            {/* 머리 줄: 제목 「클리닝」 + (검사 결과 탭에서만) 오른쪽 [오탈자 엑셀] | [검사] · 검사 중엔 어느 탭이든 [중지] 유지 */}
+            {/* 머리 줄: 제목 「클리닝」 + 탭별 상단 액션(검사 결과: [오탈자 엑셀] | [검사], 기준: 변경 상태 + [기준 저장]) */}
             <DataHeader title="클리닝">
+                {showCriteriaSaveBtn && (
+                    <>
+                        {dirtyCount > 0 && (
+                            <span
+                                className="cl-header-criteria-pill is-dirty"
+                                title="저장 후 [검사 결과] 탭에서 검사를 실행하면 새 기준이 반영됩니다."
+                            >
+                                <AlertCircle size={13} />
+                                <span>변경 {dirtyCount}건 · 미저장</span>
+                            </span>
+                        )}
+
+                        <button
+                            type="button"
+                            className="cl-btn cl-btn-primary cl-header-btn"
+                            onClick={handleSaveCriteriaAndPairs}
+                            disabled={isSavingCriteria || statusLoading}
+                            title="점수 기준·검사 항목과 펼친 신뢰도 문항 짝을 이 설문의 기준으로 한 번에 저장합니다(저장 뒤 [검사 결과] 탭에서 검사를 실행하면 새 기준으로 다시 계산합니다)."
+                        >
+                            {isSavingCriteria ? (
+                                <>
+                                    <Loader2 size={14} className="cl-spin" />
+                                    <span>저장 중...</span>
+                                </>
+                            ) : (
+                                <>
+                                    <Save size={14} />
+                                    <span>기준 저장</span>
+                                </>
+                            )}
+                        </button>
+                    </>
+                )}
+
                 {showTypoExcelBtn && (
                     <button
                         type="button"
                         className="cl-btn cl-btn-header-outline cl-header-btn"
                         onClick={handleDownloadTypoExcel}
-                        disabled={isLocked || !currentPn || downloadingTypoExcel}
+                        disabled={isLocked || !currentPn || downloadingTypoExcel || isCenteredHeroRunning}
                         title="PID마다 한 줄로 오탈자 및 한/영 전환 후보를 엑셀로 내려받습니다(응답은 바뀌지 않음)"
                     >
                         {downloadingTypoExcel ? (
@@ -1430,7 +1683,7 @@ const CleaningPage = () => {
                     <div className="cl-header-vdivider" aria-hidden="true" />
                 )}
 
-                {isRunning ? (
+                {showHeaderStopBtn ? (
                     <button
                         type="button"
                         className="cl-btn cl-btn-stop cl-header-btn"
@@ -1438,6 +1691,15 @@ const CleaningPage = () => {
                     >
                         <Square size={14} />
                         <span>중지</span>
+                    </button>
+                ) : showHeaderBusyBtn ? (
+                    <button
+                        type="button"
+                        className="cl-btn cl-btn-primary cl-header-btn"
+                        disabled
+                    >
+                        <Loader2 size={14} className="cl-spin" />
+                        <span>검사 중...</span>
                     </button>
                 ) : showHeaderRunBtn ? (
                     <button
@@ -1481,16 +1743,20 @@ const CleaningPage = () => {
                         </div>
 
                         <div className="cl-tabs-right">
-                            {/* 정상 완료 1줄 메시지는 탭 바 우측 여백에 인라인 표시해 세로 높이 절약 */}
+                            {/* 정상 완료 / 사용자 중지 1줄 메시지는 탭 바 우측 여백에 인라인 표시해 화면 밀림 방지 */}
                             {!isLocked &&
                                 topBanner?.text &&
-                                topBanner.tone === "ok" &&
+                                (topBanner.tone === "ok" || topBanner.tone === "neutral") &&
                                 !topBanner.text.includes("\n") && (
                                     <div
-                                        className="cl-tabbar-status"
+                                        className={`cl-tabbar-status ${topBanner.tone === "neutral" ? "is-neutral" : ""}`}
                                         title={topBanner.text}
                                     >
-                                        <CheckCircle2 size={14} className="cl-tabbar-status-icon" />
+                                        {topBanner.tone === "neutral" ? (
+                                            <Info size={13.5} className="cl-tabbar-status-icon" />
+                                        ) : (
+                                            <CheckCircle2 size={14} className="cl-tabbar-status-icon" />
+                                        )}
                                         <span>{topBanner.text}</span>
                                     </div>
                                 )}
@@ -1567,8 +1833,15 @@ const CleaningPage = () => {
                         </div>
                     </div>
 
-                    {/* SignalR 실시간 진행률 막대 (검사 중일 때만 노출) */}
-                    {isRunning && (
+                    {/* 제외/유지 직후 백그라운드 갱신 시에는 화면 밀림 없는 3px 상단 엣지 라인만 표시 */}
+                    {isRunning && isDeciding && (
+                        <div className="cl-deciding-edge-bar" aria-hidden="true">
+                            <div className="cl-progress-indeterminate" />
+                        </div>
+                    )}
+
+                    {/* 검사 중 다른 탭(기준/요약/기록)을 보고 있을 때만 상단 슬림 진행 바 노출 (중지 버튼은 헤더 1곳만 유지) */}
+                    {isRunning && !isDeciding && activeTab !== "result" && (
                         <div className="cl-progress-strip">
                             <div className="cl-progress-meta">
                                 <span className="cl-progress-msg">
@@ -1582,10 +1855,14 @@ const CleaningPage = () => {
                                 </span>
                             </div>
                             <div className="cl-progress-track">
-                                <div
-                                    className="cl-progress-fill"
-                                    style={{ width: `${runProgress.percent}%` }}
-                                />
+                                {runProgress.percent <= 2 ? (
+                                    <div className="cl-progress-indeterminate" />
+                                ) : (
+                                    <div
+                                        className="cl-progress-fill"
+                                        style={{ width: `${runProgress.percent}%` }}
+                                    />
+                                )}
                             </div>
                         </div>
                     )}
@@ -1593,7 +1870,8 @@ const CleaningPage = () => {
                     {/* 경고/오류 또는 여러 줄 상태 문구일 때만 별도 배너 줄 노출 */}
                     {!isLocked &&
                         topBanner?.text &&
-                        (topBanner.tone !== "ok" || topBanner.text.includes("\n")) && (
+                        ((topBanner.tone !== "ok" && topBanner.tone !== "neutral") ||
+                            topBanner.text.includes("\n")) && (
                             <div className={`cl-status-line is-${topBanner.tone}`}>
                                 {topBanner.tone === "ok" ? (
                                     <CheckCircle2 size={16} className="cl-status-icon" />
@@ -1645,92 +1923,61 @@ const CleaningPage = () => {
                                             {alertChips.length > 0 && (
                                                 <div className="cl-chips-block" ref={chipsWrapRef}>
                                                     <div className="cl-chips-row">
-                                                        {alertChips.map((chip) => {
-                                                            const isOpen =
-                                                                expandedChipKey === chip.key;
-                                                            return (
-                                                                <div
-                                                                    key={chip.key}
-                                                                    className="cl-chip-item-wrap"
-                                                                >
-                                                                    <button
-                                                                        type="button"
-                                                                        className={`cl-alert-chip is-${chip.tone} ${isOpen ? "is-open" : ""
-                                                                            }`}
-                                                                        onClick={() =>
-                                                                            setExpandedChipKey(
-                                                                                (prev) =>
-                                                                                    prev === chip.key
-                                                                                        ? null
-                                                                                        : chip.key
-                                                                            )
-                                                                        }
-                                                                    >
-                                                                        {chip.tone === "gray" ? (
-                                                                            <Info size={12.5} />
-                                                                        ) : (
-                                                                            <AlertTriangle size={12.5} />
-                                                                        )}
-                                                                        <span>{chip.label}</span>
-                                                                        <ChevronDown
-                                                                            size={12.5}
-                                                                            className={`cl-chip-chevron ${isOpen ? "is-rot" : ""
-                                                                                }`}
-                                                                        />
-                                                                    </button>
-                                                                    {isOpen && (
-                                                                        <div
-                                                                            className={`cl-chip-popover is-${chip.tone}`}
-                                                                            role="tooltip"
-                                                                        >
-                                                                            {chip.detail}
-                                                                        </div>
-                                                                    )}
-                                                                </div>
-                                                            );
-                                                        })}
+                                                        {alertChips.map((chip) => renderAlertChip(chip))}
                                                     </div>
                                                 </div>
                                             )}
                                             <div className="cl-before-run-inner">
-                                                <div className="cl-before-run-icon">
-                                                    <Search size={20} />
-                                                </div>
-                                                <div className="cl-before-run-title">
-                                                    응답 신뢰도 검사를 시작해 보세요
-                                                </div>
-                                                <div className="cl-before-run-sub">
-                                                    설문을 마친 완료 응답자를 대상으로 아래 5가지 항목을 점검해 신뢰도 점수(100점 만점)를 계산합니다.
-                                                </div>
-                                                <div className="cl-before-run-chips">
-                                                    {[
-                                                        "응답 시간",
-                                                        "응답 패턴",
-                                                        "주관식 응답",
-                                                        "응답 일관성",
-                                                        "복사 · 중복",
-                                                    ].map((item) => (
-                                                        <span
-                                                            key={item}
-                                                            className="cl-before-run-chip"
+                                                {isRunning ? (
+                                                    renderRunHeroCard()
+                                                ) : (
+                                                    <>
+                                                        <div className="cl-before-run-icon">
+                                                            <Search size={20} />
+                                                        </div>
+                                                        <div className="cl-before-run-title">
+                                                            응답 신뢰도 검사를 시작해 보세요
+                                                        </div>
+                                                        <div className="cl-before-run-sub">
+                                                            설문을 마친 완료 응답자를 대상으로 아래 5가지 항목을 점검해 신뢰도 점수(100점 만점)를 계산합니다.
+                                                        </div>
+                                                        <div className="cl-before-run-chips">
+                                                            {[
+                                                                "응답 시간",
+                                                                "응답 패턴",
+                                                                "주관식 응답",
+                                                                "응답 일관성",
+                                                                "복사 · 중복",
+                                                            ].map((item) => (
+                                                                <span
+                                                                    key={item}
+                                                                    className="cl-before-run-chip"
+                                                                >
+                                                                    {item}
+                                                                </span>
+                                                            ))}
+                                                        </div>
+                                                        <button
+                                                            type="button"
+                                                            className="cl-btn cl-btn-primary cl-before-run-cta"
+                                                            onClick={() => executeCleaningRun()}
+                                                            disabled={isRunning || statusLoading}
                                                         >
-                                                            {item}
-                                                        </span>
-                                                    ))}
-                                                </div>
-                                                <button
-                                                    type="button"
-                                                    className="cl-btn cl-btn-primary cl-before-run-cta"
-                                                    onClick={() => executeCleaningRun()}
-                                                    disabled={isRunning || statusLoading}
-                                                >
-                                                    <Search size={15} />
-                                                    <span>신뢰도 검사 시작</span>
-                                                </button>
+                                                            <Search size={15} />
+                                                            <span>신뢰도 검사 시작</span>
+                                                        </button>
+                                                    </>
+                                                )}
                                             </div>
                                         </div>
                                     ) : (
                                         <>
+                                            {isCenteredHeroRunning && (
+                                                <div className="cl-run-overlay">
+                                                    {renderRunHeroCard()}
+                                                </div>
+                                            )}
+
                                             {/* 상단 요약 (중첩 카드 테두리 제거 · 설문&스크립트 교차검증과 동일한 플랫 화이트 캔버스 위 여유로운 배치) */}
                                             <div className="cl-summary-flat">
                                                 <div className="cl-headline-row">
@@ -1739,50 +1986,7 @@ const CleaningPage = () => {
 
                                                         {alertChips.length > 0 && (
                                                             <div className="cl-chips-row" ref={chipsWrapRef}>
-                                                                {alertChips.map((chip) => {
-                                                                    const isOpen =
-                                                                        expandedChipKey === chip.key;
-                                                                    return (
-                                                                        <div
-                                                                            key={chip.key}
-                                                                            className="cl-chip-item-wrap"
-                                                                        >
-                                                                            <button
-                                                                                type="button"
-                                                                                className={`cl-alert-chip is-${chip.tone} ${isOpen ? "is-open" : ""
-                                                                                    }`}
-                                                                                onClick={() =>
-                                                                                    setExpandedChipKey(
-                                                                                        (prev) =>
-                                                                                            prev === chip.key
-                                                                                                ? null
-                                                                                                : chip.key
-                                                                                    )
-                                                                                }
-                                                                            >
-                                                                                {chip.tone === "gray" ? (
-                                                                                    <Info size={12.5} />
-                                                                                ) : (
-                                                                                    <AlertTriangle size={12.5} />
-                                                                                )}
-                                                                                <span>{chip.label}</span>
-                                                                                <ChevronDown
-                                                                                    size={12.5}
-                                                                                    className={`cl-chip-chevron ${isOpen ? "is-rot" : ""
-                                                                                        }`}
-                                                                                />
-                                                                            </button>
-                                                                            {isOpen && (
-                                                                                <div
-                                                                                    className={`cl-chip-popover is-${chip.tone}`}
-                                                                                    role="tooltip"
-                                                                                >
-                                                                                    {chip.detail}
-                                                                                </div>
-                                                                            )}
-                                                                        </div>
-                                                                    );
-                                                                })}
+                                                                {alertChips.map((chip) => renderAlertChip(chip))}
                                                             </div>
                                                         )}
                                                     </div>
@@ -2756,7 +2960,7 @@ const CleaningPage = () => {
                                                                                                                 {d.name}
                                                                                                             </span>
                                                                                                             <strong className="cl-ded-pts">
-                                                                                                                −{d.ded}
+                                                                                                                -{d.ded}점
                                                                                                             </strong>
                                                                                                         </span>
                                                                                                     )
@@ -2851,94 +3055,104 @@ const CleaningPage = () => {
                                                     </div>
                                                 </div>
 
-                                                {/* 사람을 골랐을 때 아래 일괄 결정 막대 */}
+                                                {/* 사람을 골랐을 때 아래 일괄 결정 플로팅 액션 바 */}
                                                 {selectedPids.length > 0 && (
-                                                    <div className="cl-bulk-bar">
-                                                        <div className="cl-bulk-left">
-                                                            <strong>
-                                                                선택 {selectedPids.length}명
-                                                            </strong>
-                                                            <button
-                                                                type="button"
-                                                                className="cl-bulk-clear"
-                                                                onClick={() => setSelectedPids([])}
-                                                            >
-                                                                선택 해제
-                                                            </button>
-                                                        </div>
-                                                        <div className="cl-bulk-actions">
-                                                            {(() => {
-                                                                const bulkOptions = [
-                                                                    {
-                                                                        text: "코드: 자동(감점이 가장 큰 항목)",
-                                                                        value: "",
-                                                                    },
-                                                                    ...stateCodes.map((sc) => ({
-                                                                        text: `${sc.code} · ${sc.name}`,
-                                                                        value: String(sc.code),
-                                                                    })),
-                                                                ];
-                                                                const selectedBulkOption =
-                                                                    bulkOptions.find(
-                                                                        (opt) =>
-                                                                            opt.value ===
-                                                                            String(bulkCode ?? "")
-                                                                    ) || bulkOptions[0];
-                                                                return (
-                                                                    <div className="cl-bulk-code-select">
-                                                                        <DropDownList
-                                                                            className="cl-kendo-dropdown"
-                                                                            data={bulkOptions}
-                                                                            textField="text"
-                                                                            dataItemKey="value"
-                                                                            value={selectedBulkOption}
-                                                                            onChange={(e) =>
-                                                                                setBulkCode(
-                                                                                    e.value?.value ?? ""
-                                                                                )
-                                                                            }
-                                                                            disabled={isDeciding}
-                                                                            aria-label="제외 코드 선택"
-                                                                            popupSettings={{
-                                                                                className:
-                                                                                    "cl-kendo-dropdown-popup",
-                                                                            }}
-                                                                            style={{
-                                                                                width: "100%",
-                                                                                height: "36px",
-                                                                            }}
-                                                                        />
-                                                                    </div>
-                                                                );
-                                                            })()}
-                                                            <button
-                                                                type="button"
-                                                                className="cl-btn cl-btn-danger"
-                                                                disabled={isDeciding}
-                                                                onClick={() =>
-                                                                    requestDecision({
-                                                                        pids: selectedPids,
-                                                                        decision: "exclude",
-                                                                        code: bulkCode,
-                                                                    })
-                                                                }
-                                                            >
-                                                                제외
-                                                            </button>
-                                                            <button
-                                                                type="button"
-                                                                className="cl-btn cl-btn-keep"
-                                                                disabled={isDeciding}
-                                                                onClick={() =>
-                                                                    requestDecision({
-                                                                        pids: selectedPids,
-                                                                        decision: "keep",
-                                                                        code: "",
-                                                                    })
-                                                                }
-                                                            >
-                                                                유지
-                                                            </button>
+                                                    <div className="cl-bulk-bar-wrap">
+                                                        <div className="cl-bulk-bar">
+                                                            <div className="cl-bulk-left">
+                                                                <span className="cl-bulk-count-badge">
+                                                                    <Check size={13} strokeWidth={2.7} />
+                                                                    <span>{selectedPids.length}명 선택</span>
+                                                                </span>
+                                                                <button
+                                                                    type="button"
+                                                                    className="cl-bulk-clear"
+                                                                    onClick={() => setSelectedPids([])}
+                                                                >
+                                                                    <X size={12.5} />
+                                                                    <span>선택 해제</span>
+                                                                </button>
+                                                            </div>
+
+                                                            <div
+                                                                className="cl-bulk-divider"
+                                                                aria-hidden="true"
+                                                            />
+
+                                                            <div className="cl-bulk-actions">
+                                                                {(() => {
+                                                                    const bulkOptions = [
+                                                                        {
+                                                                            text: "코드: 자동(감점이 가장 큰 항목)",
+                                                                            value: "",
+                                                                        },
+                                                                        ...stateCodes.map((sc) => ({
+                                                                            text: `${sc.code} · ${sc.name}`,
+                                                                            value: String(sc.code),
+                                                                        })),
+                                                                    ];
+                                                                    const selectedBulkOption =
+                                                                        bulkOptions.find(
+                                                                            (opt) =>
+                                                                                opt.value ===
+                                                                                String(bulkCode ?? "")
+                                                                        ) || bulkOptions[0];
+                                                                    return (
+                                                                        <div className="cl-bulk-code-select">
+                                                                            <DropDownList
+                                                                                className="cl-kendo-dropdown"
+                                                                                data={bulkOptions}
+                                                                                textField="text"
+                                                                                dataItemKey="value"
+                                                                                value={selectedBulkOption}
+                                                                                onChange={(e) =>
+                                                                                    setBulkCode(
+                                                                                        e.value?.value ?? ""
+                                                                                    )
+                                                                                }
+                                                                                disabled={isDeciding}
+                                                                                aria-label="제외 코드 선택"
+                                                                                popupSettings={{
+                                                                                    className:
+                                                                                        "cl-kendo-dropdown-popup",
+                                                                                }}
+                                                                                style={{
+                                                                                    width: "100%",
+                                                                                    height: "34px",
+                                                                                }}
+                                                                            />
+                                                                        </div>
+                                                                    );
+                                                                })()}
+                                                                <button
+                                                                    type="button"
+                                                                    className="cl-btn cl-btn-danger"
+                                                                    disabled={isDeciding}
+                                                                    onClick={() =>
+                                                                        requestDecision({
+                                                                            pids: selectedPids,
+                                                                            decision: "exclude",
+                                                                            code: bulkCode,
+                                                                        })
+                                                                    }
+                                                                >
+                                                                    제외
+                                                                </button>
+                                                                <button
+                                                                    type="button"
+                                                                    className="cl-btn cl-btn-keep"
+                                                                    disabled={isDeciding}
+                                                                    onClick={() =>
+                                                                        requestDecision({
+                                                                            pids: selectedPids,
+                                                                            decision: "keep",
+                                                                            code: "",
+                                                                        })
+                                                                    }
+                                                                >
+                                                                    유지
+                                                                </button>
+                                                            </div>
                                                         </div>
                                                     </div>
                                                 )}
@@ -3232,7 +3446,7 @@ const CleaningPage = () => {
                                     </div>
 
                                     {/* 아래 카드: 신뢰도 문항 짝 */}
-                                    <section className="cl-card cl-pairs-card">
+                                    <section className="cl-card cl-pairs-card" ref={pairsCardRef}>
                                         <div
                                             className="cl-pairs-header"
                                             role="button"
@@ -3592,55 +3806,6 @@ const CleaningPage = () => {
                                                 </div>
                                             )}
                                     </section>
-
-                                    {/* 맨 아래 액션 바: 좌측 변경 상태 안내 + 우측 [기준 저장] */}
-                                    <div
-                                        className={`cl-criteria-save-bar ${dirtyCount > 0 ? "is-dirty" : ""}`}
-                                    >
-                                        <div className="cl-criteria-save-status">
-                                            {dirtyCount > 0 ? (
-                                                <div className="cl-dirty-text">
-                                                    <AlertCircle size={15} className="cl-save-status-icon" />
-                                                    <span>
-                                                        변경된 기준 <strong>{dirtyCount}건</strong> · [기준 저장] 후 검사 결과 탭에서 검사를 실행하면 새 기준이 반영됩니다
-                                                    </span>
-                                                </div>
-                                            ) : criteriaSaveNotice?.text ? (
-                                                <span
-                                                    className={`cl-save-result-text is-${criteriaSaveNotice.tone}`}
-                                                >
-                                                    {criteriaSaveNotice.text}
-                                                </span>
-                                            ) : (
-                                                <span className="cl-save-idle-text">
-                                                    변경 사항 없음 · 기준을 저장한 뒤 검사 결과 탭에서 검사를 실행하면 새 점수로 다시 계산합니다
-                                                </span>
-                                            )}
-                                        </div>
-
-                                        <button
-                                            type="button"
-                                            className={`cl-btn ${dirtyCount > 0 || isSavingCriteria
-                                                ? "cl-btn-primary"
-                                                : "cl-btn-save-idle"
-                                                } cl-save-btn`}
-                                            onClick={handleSaveCriteriaAndPairs}
-                                            disabled={isSavingCriteria}
-                                            title="점수 기준·검사 항목과 펼친 신뢰도 문항 짝을 이 설문의 기준으로 한 번에 저장합니다(저장 뒤 [검사 결과] 탭에서 검사를 실행하면 새 기준으로 다시 계산합니다)."
-                                        >
-                                            {isSavingCriteria ? (
-                                                <>
-                                                    <Loader2 size={15} className="cl-spin" />
-                                                    <span>저장 중...</span>
-                                                </>
-                                            ) : (
-                                                <>
-                                                    <Save size={15} />
-                                                    <span>기준 저장</span>
-                                                </>
-                                            )}
-                                        </button>
-                                    </div>
                                 </div>
                             )}
 
@@ -3750,7 +3915,7 @@ const CleaningPage = () => {
                                                         return (
                                                             <div
                                                                 key={idx}
-                                                                className="cl-history-row"
+                                                                className={`cl-history-row is-${row.kind || "etc"}`}
                                                             >
                                                                 <div className="cl-history-meta">
                                                                     <span

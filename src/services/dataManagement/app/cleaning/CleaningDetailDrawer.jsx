@@ -317,7 +317,7 @@ const CleaningDetailDrawer = ({
                                                     {b.name}
                                                 </span>
                                                 <span className="cl-drawer-ded-badge">
-                                                    −{Math.abs(Number(b.ded))}점
+                                                    -{Math.abs(Number(b.ded))}점
                                                 </span>
                                             </div>
                                             {b.title && (
