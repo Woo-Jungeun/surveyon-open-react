@@ -187,7 +187,7 @@ export function getActiveProjectBrandColors() {
     if (typeof window === "undefined") return null;
     try {
         const root = document.documentElement;
-        if (root && root.getAttribute("data-srt-brand") === "true") {
+        if (root && root.hasAttribute("data-srt-brand") && root.getAttribute("data-srt-brand") !== "false") {
             const p = root.style.getPropertyValue("--srt-brand")?.trim();
             const s = root.style.getPropertyValue("--srt-brand-secondary")?.trim();
             if (p && /^#([A-Fa-f0-9]{3}|[A-Fa-f0-9]{6})$/.test(p)) {
