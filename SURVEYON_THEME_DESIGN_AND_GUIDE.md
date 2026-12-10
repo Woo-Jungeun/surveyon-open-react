@@ -62,7 +62,7 @@ surveyon-common/  (Git: https://github.com/woojungeun97/surveyon-theme.git)
 │   └── images/                      # 설문온 공식 파비콘(favicon.svg) 및 공통 에셋
 ├── components/
 │   ├── common/
-│   │   ├── layout/                  # AppLayout, PageContainer, PageHeader, PageFooter
+│   │   ├── layout/                  # AppLayout, PageContainer, PageHeader, PageFooter, SubSidebar(2차 세부메뉴)
 │   │   ├── sidebar/                 # AppSidebar(통합 사이드바), 프로젝트 선택/등록/권한/페이지 모달 내장
 │   │   ├── grid/                    # GridData, ExcelColumnMenu(엑셀 필터), GridDataCount(건수 표시)
 │   │   ├── Modal.jsx                # 전역 알림/확인/오류 팝업 (ModalProvider, modalContext)
@@ -188,13 +188,13 @@ Cursor, Antigravity, Claude Code 등 AI 코딩 도구를 쓰시는 경우, **4�
 1) `vite.config.js`: 가이드 표준 템플릿 그대로 `base`, ESM `@` alias, React 중복 방지 `resolve.dedupe`, `optimizeDeps` (`exclude: ['surveyon-common']` 및 CJS `include` 목록), `https://stest.hrc.kr` API 프록시(`^/APIs`, `^/o`)를 설정해 줘.
 2) `index.html` & 기본 CSS 정리: `node_modules/surveyon-common/assets/images/favicon.svg`를 `public/favicon.svg`로 복사해 연결하고 `<title>설문온</title>`로 맞춘 뒤, Vite 기본 `index.css` / `App.css`의 불필요한 기본 스타일(폰트·버튼 패딩 등)을 비워 줘.
 3) `src/main.jsx`: `@progress/kendo-licensing`, Redux `store`/`persistor`, Kendo 한글 로케일(CLDR), `LoadingProvider`, `ModalProvider`를 연결하고, 반드시 `@progress/kendo-theme-default/dist/all.css`를 먼저 import한 다음 `surveyon-common/assets/css/surveyon-theme.css`를 import해 줘.
-4) `src/App.jsx`: `<AppLayout service="[예: fieldManagement]">`로 라우트를 감싸고, `/` 및 와일드카드(`/*`) 진입 시 기본 진입 경로로 리다이렉트되게 구성해 줘. (프로젝트 선택 모달과 AI 챗봇은 AppLayout에 이미 내장되어 있으니 중복 구현하지 마.)
-5) 샘플 첫 화면: `<PageContainer>` 안에 표준 `cmn-btn` 버튼, Kendo `<Grid>`(height 100% fit), `<ThemedKendoChart>` 샘플을 하나씩 배치하고, Hex 색상 하드코딩 없이 CSS 변수(`var(--primary-color)` 등)만 사용해 줘. 또한 `useEffect` 의존성 배열에 `loading`, `modal`을 절대 넣지 마.
+4) `src/App.jsx`: `<AppLayout service="[예: surveyManagement]">`로 라우트를 감싸고, `/` 및 와일드카드(`/*`) 진입 시 기본 진입 경로로 리다이렉트되게 구성해 줘. (프로젝트 선택 모달과 AI 챗봇은 AppLayout에 이미 내장되어 있으니 중복 구현하지 마.)
+5) 샘플 첫 화면: `<PageContainer>` 안에 표준 `cmn-btn` 버튼, Kendo `<Grid>`(height 100% fit), `<ThemedKendoChart>` 샘플을 하나씩 배치하고(2차 세부메뉴가 필요한 화면이면 `subSidebar={<SubSidebar ... />}` 사용), Hex 색상 하드코딩 없이 CSS 변수(`var(--primary-color)` 등)만 사용해 줘. 또한 `useEffect` 의존성 배열에 `loading`, `modal`을 절대 넣지 마.
 ```
 
 ---
 
-## 6. Kendo Grid & Kendo Chart 간단 표준 사용법
+## 6. Kendo Grid · Kendo Chart · 2차 세부메뉴(`SubSidebar`) 표준 사용법
 
 > **필수 전제**: `src/main.jsx`에서 **`@progress/kendo-theme-default/dist/all.css`를 먼저**, 그 아래 줄에 **`surveyon-common/assets/css/surveyon-theme.css`를 나중에** import해야 대메뉴별 테마 색상(로즈 버건디·초록·네이비·블루·오렌지)이 정상 반영됩니다.
 
@@ -275,6 +275,67 @@ const SampleStatusChart = () => {
 };
 ```
 
+### 3) 2차 세부메뉴 사이드바 사용법 (`SubSidebar`)
+1차 대메뉴 사이드바(`AppSidebar`) 우측에 **화면별 2차 세부메뉴 패널**(예: 설문관리 `② 셋팅`의 `셋팅 현황`, `조사방법 구성`, `안내문`, `쿼터표` 등)이 필요한 경우, 개별 CSS를 만들지 않고 `surveyon-common`의 **`<SubSidebar>`** 를 `<PageContainer subSidebar={...}>`에 전달합니다.
+- **방식 A (세부메뉴별로도 담당자·IIS 서버가 나뉘는 경우 — 마스터 프리셋 연동)**:
+  - `<SubSidebar preset="surveySetting" activeKey="quota" />` 처럼 `preset`(`surveyCreate` | `surveySetting` | `surveyTest`)과 본인 메뉴 키(`activeKey`)만 지정하면 공통 2차 메뉴가 즉시 표시됩니다.
+  - 추후 각 담당자의 배포 URL이 확정되면 **테마 마스터(우)가 `surveyon-theme.git`의 `SubSidebar` 프리셋에 URL을 일괄 등록·배포**하여 타 담당자 세부메뉴 클릭 시 같은 창 이동이 자동 연결됩니다.
+- **방식 B (단일 담당자 화면 내부 세부메뉴인 경우 — 자율 `items` 구성)**:
+  - 개발자가 `items` 배열을 직접 넘기면 **대메뉴 테마 하이라이트 색상(`#A24D66` 등), 접기/펼치기(`«` / `»`), 완료 체크(`status: 'done'`), 배지(`badge`) 공통 디자인**이 그대로 적용됩니다.
+
+```jsx
+import React, { useState } from 'react';
+import { PageContainer, SubSidebar } from 'surveyon-common';
+import { FileCheck2, GitFork, FileText, Table2 } from 'lucide-react';
+
+// [예시 1] 세부메뉴별로 담당자(IIS)가 나뉘어 추후 마스터가 URL을 연동하는 화면 (예: 쿼터표 담당자)
+export const QuotaSettingPage = () => (
+  <PageContainer
+    title="셋팅 > 쿼터표"
+    subSidebar={
+      <SubSidebar
+        preset="surveySetting"
+        activeKey="quota"
+        statusMap={{ overview: 'done', method: 'done', quota: 'done' }}
+      />
+    }
+    contentPadding={true}
+  >
+    <div className="ds-card" style={{ padding: '16px', height: '100%' }}>쿼터표 본문 화면</div>
+  </PageContainer>
+);
+
+// [예시 2] 본인 프로젝트 내부에서만 자율적으로 세부메뉴(items)를 구성하는 화면
+export const CustomSubMenuPage = () => {
+  const [activeMenu, setActiveMenu] = useState('step1');
+  const subMenuItems = [
+    { key: 'step1', label: '기본 설정', icon: FileCheck2, status: 'done' },
+    { key: 'step2', label: '상세 규칙', icon: GitFork, badge: '필수' },
+    { key: 'step3', label: '안내 문구', icon: FileText },
+    { key: 'step4', label: '결과 미리보기', icon: Table2 },
+  ];
+
+  return (
+    <PageContainer
+      title="세부 설정"
+      subSidebar={
+        <SubSidebar
+          title="세부 단계"
+          items={subMenuItems}
+          activeKey={activeMenu}
+          onSelect={(key) => setActiveMenu(key)}
+        />
+      }
+      contentPadding={true}
+    >
+      <div className="ds-card" style={{ padding: '16px', height: '100%' }}>
+        현재 선택된 세부메뉴: {activeMenu}
+      </div>
+    </PageContainer>
+  );
+};
+```
+
 ---
 
 ## 7. URL 이동 아키텍처 및 멀티 서버 연동 · 협업 소통 규칙
@@ -294,29 +355,32 @@ const SampleStatusChart = () => {
      - 호스트 앱에서 하위 경로의 `/assets/remoteEntry.js`를 원격 연결하면 페이지 새로고침 없이 단일 SPA처럼 마운트할 수도 있습니다.
 
 ### 2) 각 서비스 개발자가 배포 전 맞춰야 할 3가지 체크리스트
-1. **`vite.config.js`의 `base` 경로 일치**: 본인 IIS 가상 디렉터리/하위 경로와 동일하게 지정 (예: `base: '/field_management/'`)
-2. **라우트 기본 진입점 & 와일드카드 처리**: 공통 사이드바(☰)에서 대메뉴 기본 경로(예: `/field_management`)로 진입했을 때 첫 화면으로 연결되도록 `<Navigate to="..." replace />` 처리
+1. **`vite.config.js`의 `base` 경로를 본인 IIS 가상 디렉터리와 반드시 일치**:
+   - 본인 화면을 배포할 IIS 폴더 주소가 `https://stest.hrc.kr/내폴더명/` 이라면, `vite.config.js`에도 반드시 `base: '/내폴더명/'` 을 지정해야 합니다. *(예: `base: '/field_management/'` 또는 담당자별 독립 IIS 폴더 사용 시 `base: '/survey_hong/'` 등)*
+   - `base`를 기본값 `'/'`로 둔 채 하위 IIS 폴더에 배포하면 JS/CSS 정적 파일을 최상위 루트(`/assets/...`)에서 찾게 되어 404 빈 화면이 발생하므로 주의하세요.
+   - 같은 대메뉴(예: 설문관리) 안에서 여러 담당자가 각자 다른 IIS 폴더로 배포하더라도, 공통 사이드바(`Sidebar.jsx`)가 내 `base` 폴더 밖의 타 담당자 메뉴 URL 클릭 시 자동으로 같은 창 서버 이동(`window.location.href`)을 수행하므로 세부 화면 URL은 각자 자유롭게 만든 뒤 마스터(우)에게 전달만 하면 됩니다.
+2. **라우트 기본 진입점 & 와일드카드 처리**: 공통 사이드바(☰)나 메뉴 링크로 진입했을 때 첫 화면으로 연결되도록 `<Navigate to="..." replace />` 처리
 3. **IIS `web.config` SPA 라우팅(URL Rewrite) 적용**: 하위 경로에서 `F5` 새로고침 시 404가 나지 않도록 본인 가상 디렉터리의 `index.html`로 fallback 처리
 
-### 3) 메뉴 추가 · URL 변경 시 팀 소통 프로세스
-공통 사이드바의 메뉴 트리와 각 담당자 IIS/웹서버 이동 URL은 **`surveyon-theme.git` (담당: 우)** 에서 단일 관리합니다.
+### 3) 메뉴 추가 · URL 연동 시 팀 소통 프로세스 (개발 후 마스터 일괄 연동)
+1차 사이드바(`AppSidebar`)뿐만 아니라 2차 세부메뉴(`SubSidebar`) 역시 세부 메뉴별로 담당자(독립 IIS 서버)가 나뉠 수 있으므로, **초기 개발 단계에서 타 담당자의 URL을 미리 알 필요가 없습니다.**  
+각 담당자는 본인 화면을 먼저 개발·배포한 뒤 확정된 접속 URL을 **`surveyon-theme.git` 테마 마스터(우)** 에게 전달하면 마스터가 1차·2차 사이드바 링크를 중앙에서 일괄 연동합니다.
 
 ```mermaid
 sequenceDiagram
-    participant Dev as 각 파트 개발자
+    participant Dev as 각 상세메뉴 담당자
     participant Master as 테마 마스터 (우)
     participant Git as surveyon-theme.git
 
-    Dev->>Master: 1. 신규 메뉴 / IIS 경로 연결 요청 (메뉴명 · URL · 권한)
-    Master->>Git: 2. AppSidebar 메뉴 및 URL 매핑 반영 · Push
+    Dev->>Master: 1. 본인 IIS 배포 완료 후 확정 URL 전달 (1차/2차 메뉴 위치 · URL · 권한)
+    Master->>Git: 2. AppSidebar / SubSidebar 프리셋 URL 매핑 반영 · Push
     Master-->>Dev: 3. 팀 채널 배포 공지
-    Dev->>Git: 4. npm install 로 최신 사이드바 반영 후 배포
+    Dev->>Git: 4. npm install 로 최신 사이드바 반영 (전 담당자 메뉴 자동 연결)
 ```
 
-- **요청 시 전달해 주실 양식 (메신저로 간단히 전달)**:
-  - **① 대상 대메뉴**: (예: 설문관리 / 실사관리 / 데이터관리)
-  - **② 메뉴명 및 그룹 위치**: (예: `진행 관리 > 쿼터 현황`)
-  - **③ 연결할 URL 경로**: (예: `/field_management/quota/status`)
-  - **④ 메뉴 노출 조건/권한**: (예: 전체 공개 / 관리자만 / 준비중 `isPending` 표시 여부)
+- **배포 URL 확정 후 마스터(우)에게 전달할 양식 (메신저로 간단히 전달)**:
+  - **① 대상 대메뉴 및 1차 / 2차 메뉴 위치**: (예: `설문관리 > ② 셋팅 > 쿼터표` 또는 `실사관리 > 쿼터관리`)
+  - **② 연결할 최종 URL 경로**: (예: 본인 IIS 배포 후 확정된 접속 경로)
+  - **③ 메뉴 노출 조건/권한**: (예: 전체 공개 / 관리자만 / 준비중 `isPending` 표시 여부)
 - *(참고)* 개발 중 본인 로컬에서만 임시로 메뉴를 붙여 테스트해 보고 싶을 때는 `node_modules`를 고치지 말고 `<AppLayout service="..." sidebarProps={{ menuGroups }} />` prop으로 로컬 테스트하신 뒤, 확정되면 테마 마스터에게 위 양식으로 전달해 주시면 전체 서비스 공통 사이드바에 정식 반영됩니다.
 

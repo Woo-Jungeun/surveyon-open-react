@@ -514,6 +514,13 @@ const Sidebar = ({
                                                                                     child.onClick(e);
                                                                                     if (e.defaultPrevented) return;
                                                                                 }
+                                                                                const appBase = (typeof import.meta !== "undefined" && import.meta.env?.BASE_URL) || "/";
+                                                                                const normalizedBase = appBase.endsWith("/") ? appBase.slice(0, -1) : appBase;
+                                                                                if (normalizedBase && normalizedBase !== "" && child.path && !child.path.startsWith(normalizedBase + "/") && child.path !== normalizedBase) {
+                                                                                    e.preventDefault();
+                                                                                    window.location.href = child.path;
+                                                                                    return;
+                                                                                }
                                                                                 if (location.pathname === "/data_status/hsrt/dp_request" && child.view) {
                                                                                     e.preventDefault();
                                                                                     window.dispatchEvent(new CustomEvent("dpChangeStepRequest", { detail: { targetKey: child.view } }));
@@ -575,6 +582,14 @@ const Sidebar = ({
                                                         }
                                                         if (item.onClick) {
                                                             item.onClick(e);
+                                                            if (e.defaultPrevented) return;
+                                                        }
+                                                        const appBase = (typeof import.meta !== "undefined" && import.meta.env?.BASE_URL) || "/";
+                                                        const normalizedBase = appBase.endsWith("/") ? appBase.slice(0, -1) : appBase;
+                                                        if (normalizedBase && normalizedBase !== "" && item.path && !item.path.startsWith(normalizedBase + "/") && item.path !== normalizedBase) {
+                                                            e.preventDefault();
+                                                            window.location.href = item.path;
+                                                            return;
                                                         }
                                                     }}
                                                 >

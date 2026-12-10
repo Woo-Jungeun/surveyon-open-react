@@ -18,6 +18,7 @@ import './PageLayout.css';
  * @param {string} [addLabel] - 추가 버튼 텍스트
  * @param {Function} [onDelete] - 삭제 버튼 클릭 콜백
  * @param {string} [deleteLabel] - 삭제 버튼 텍스트
+ * @param {React.ReactNode} [subSidebar] - 좌측 2차 세부메뉴 사이드바 (<SubSidebar /> 전달 시 본문 좌측에 자동 배치)
  * @param {boolean} [noHeader=false] - 헤더를 표시하지 않을지 여부
  * @param {boolean} [contentPadding=false] - 본문 영역 기본 여백(16px) 적용 여부
  * @param {boolean} [scrollable=false] - 본문 영역 세로 스크롤 허용 여부
@@ -41,6 +42,7 @@ const PageContainer = forwardRef(({
     addLabel,
     onDelete,
     deleteLabel,
+    subSidebar = null,
     noHeader = false,
     contentPadding = false,
     scrollable = false,
@@ -77,14 +79,27 @@ const PageContainer = forwardRef(({
                 />
             )}
 
-            {/* 4번 영역: 메인 작업영역 */}
-            <div
-                id="page-content"
-                className={`page-content ${contentPadding ? 'page-content-padded' : ''} ${scrollable ? 'page-content-scrollable' : ''} ${contentClassName}`}
-                style={contentStyle}
-            >
-                {children}
-            </div>
+            {/* 4번 영역: 메인 작업영역 (subSidebar 지정 시 좌측 2차 사이드바 + 우측 본문 2단 배치) */}
+            {subSidebar ? (
+                <div className="page-body-with-subsidebar">
+                    {subSidebar}
+                    <div
+                        id="page-content"
+                        className={`page-content ${contentPadding ? 'page-content-padded' : ''} ${scrollable ? 'page-content-scrollable' : ''} ${contentClassName}`}
+                        style={contentStyle}
+                    >
+                        {children}
+                    </div>
+                </div>
+            ) : (
+                <div
+                    id="page-content"
+                    className={`page-content ${contentPadding ? 'page-content-padded' : ''} ${scrollable ? 'page-content-scrollable' : ''} ${contentClassName}`}
+                    style={contentStyle}
+                >
+                    {children}
+                </div>
+            )}
         </main>
     );
 });
