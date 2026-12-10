@@ -6,15 +6,15 @@ import { useCookies } from "react-cookie";
 
 const menuItems = [
   {
-    id: "survey-creation",
-    title: "설문제작",
-    path: "/survey_creation",
+    id: "survey-management",
+    title: "설문관리",
+    path: "/survey_management",
     description:
-      "직관적인 인터페이스로 다양한 유형의 설문을 손쉽게 제작할 수 있습니다.",
+      "직관적인 인터페이스로 다양한 유형의 설문을 손쉽게 제작하고 관리할 수 있습니다.",
     icon: FileText,
     status: "예정",
-    color: "#374151", // 차콜 그레이 (고급스러운 먹색)
-    bg: "rgba(55,65,81,0.12)",
+    color: "#A24D66", // 설문관리 로즈 버건디 (--sm)
+    bg: "#F3DDE3", // 설문관리 소프트 로즈 (--sm-soft)
     statusColor: "#6E6E6E"
   },
   {
@@ -100,9 +100,9 @@ const MenuSection = () => {
 
       <div className="hp-menu-grid">
         {menuItems.map((item) => {
-          // 설문제작, 데이터관리, 응답자관리는 disabled
+          // 설문관리, 응답자관리는 예정(disabled)
           const isDisabled =
-            item.id === "survey-creation" ||
+            item.id === "survey-management" ||
             item.id === "respondent-management";
 
           const handleCardClick = () => {
@@ -124,6 +124,9 @@ const MenuSection = () => {
             } else if (item.id === "data-management") {
               targetPath = "/data_management/setting/map";
               targetState = { from: "data_management" };
+            } else if (item.id === "survey-management") {
+              targetPath = "/survey_management";
+              targetState = { from: "survey_management" };
             }
 
             if (!isLoggedIn) {

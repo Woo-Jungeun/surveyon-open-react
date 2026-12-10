@@ -7,7 +7,7 @@ import Sidebar from "./Sidebar";
 import {
   Info, Database, Wrench, FileText, Target, BarChart3, Grid,
   Table, ClipboardList, Sparkles, Upload, RefreshCw, Clock, Users, BrainCircuit, ShieldCheck, Columns, LayoutDashboard, PlusCircle, FileCog, Wand2,
-  Map as MapIcon, ClipboardCheck, Sparkle, Trash2, Palette
+  Map as MapIcon, ClipboardCheck, Sparkle, Trash2, Palette, Pencil, SlidersHorizontal, FlaskConical
 } from "lucide-react";
 import { modalContext } from "@/components/common/Modal.jsx";
 import { loadingSpinnerContext } from "@/components/common/LoadingSpinner.jsx";
@@ -35,6 +35,7 @@ import "@/services/dataStatus/app/menuBar/MenuBar.css";
  * - 데이터관리 (/data_management) : Green 테마
  * - AI 오픈분석 (/ai_open_analysis) : Orange 테마
  * - 실사관리 (/field_management) : Navy 테마
+ * - 설문관리 (/survey_management) : Rose Burgundy 테마 (#A24D66)
  * 
  * 대메뉴(서비스)별 고유 색상, 로고, 메뉴 및 전용 기능(잔액, 대시보드 선택 등)을
  * 완벽하게 유지하면서 단일 파일로 일원화 관리합니다.
@@ -48,8 +49,10 @@ const AppSidebar = ({ service, onOpenProjectModal, id = "app-sidebar", ...restSi
 
   // 1. 서비스 모드 판별 (prop 우선, 없으면 location.pathname 기준 자동 판별)
   const currentMode = useMemo(() => {
+    if (service === "surveyCreation") return "surveyManagement";
     if (service) return service;
     const path = location.pathname;
+    if (path.startsWith("/survey_management") || path.startsWith("/survey_creation")) return "surveyManagement";
     if (path.startsWith("/ai_open_analysis") || path.startsWith("/project")) return "aiOpen";
     if (path.startsWith("/data_management")) return "dataManagement";
     if (path.startsWith("/field_management")) return "fieldManagement";
@@ -87,6 +90,7 @@ const AppSidebar = ({ service, onOpenProjectModal, id = "app-sidebar", ...restSi
       aiOpen: "o",
       aiOpenAnalysis: "o",
       fieldManagement: "a",
+      surveyManagement: "c",
       surveyCreation: "c",
     };
     const menuCode = modeToMenuCode[currentMode];
@@ -580,6 +584,10 @@ const AppSidebar = ({ service, onOpenProjectModal, id = "app-sidebar", ...restSi
       }
       window.dispatchEvent(new Event("pageSelected"));
       navigate("/field_management/analysis/progress");
+    } else if (currentMode === "surveyManagement") {
+      if (project.merge_pn) fetchDataInfo(project.merge_pn);
+      window.dispatchEvent(new Event("pageSelected"));
+      navigate("/survey_management");
     }
   };
 
@@ -594,7 +602,17 @@ const AppSidebar = ({ service, onOpenProjectModal, id = "app-sidebar", ...restSi
   // [D] 공통 모듈 전환 스위처 메뉴 (대메뉴별 하이라이트)
   // =========================================================
   const moduleItems = [
-    { label: "설문제작", icon: <FileText size={16} />, path: "/project/pro_list", isDisabled: true },
+    {
+      label: "설문관리",
+      icon: <FileText size={16} />,
+      path: "/survey_management",
+      highlight: currentMode === "surveyManagement",
+      isDisabled: currentMode !== "surveyManagement",
+      onClick: () => {
+        logMenuEnter({ projectnum: sessionStorage.getItem("projectnum") || "", menu: "c", user: auth?.user?.userId || sessionStorage.getItem("userId") || "" });
+        navigate("/survey_management");
+      }
+    },
     {
       label: "H-SRT",
       icon: <Grid size={16} />,
@@ -958,6 +976,25 @@ const AppSidebar = ({ service, onOpenProjectModal, id = "app-sidebar", ...restSi
       </div>
     );
   }
+  // 5) 설문관리 모드 (Rose Burgundy 테마 #A24D66)
+  else if (currentMode === "surveyManagement") {
+    computedTheme = "rose";
+    computedBrand = {
+      title: "설문관리",
+      onClick: () => navigate("/survey_management")
+    };
+
+    computedMenuGroups = [
+      {
+        label: "",
+        items: [
+          { label: "① 제작", path: "/survey_management/create", icon: Pencil },
+          { label: "② 셋팅", path: "/survey_management/setting", icon: SlidersHorizontal },
+          { label: "③ 테스트", path: "/survey_management/test", icon: FlaskConical },
+        ]
+      }
+    ];
+  }
 
   // 권한별 접근 페이지 제어 (페이지 진입/갱신 시 강제 리다이렉트)
   useEffect(() => {
@@ -1082,7 +1119,7 @@ const AppSidebar = ({ service, onOpenProjectModal, id = "app-sidebar", ...restSi
       {/* 프로젝트 선택 모달 */}
       {isProjectModalOpen && (
         <ProjectSelectionModal
-          from={currentMode === "aiOpen" ? "ai_open" : (currentMode === "dataManagement" ? "data_management" : "data_status")}
+          from={currentMode === "aiOpen" ? "ai_open" : (currentMode === "dataManagement" ? "data_management" : (currentMode === "surveyManagement" ? "survey_management" : "data_status"))}
           onSelect={handleProjectSelect}
           onClose={() => {
             setIsProjectModalOpen(false);

@@ -747,6 +747,19 @@
     --sidebar-active-color: #1e3a8a;
 }
 
+/* 6. Rose Burgundy (설문관리) */
+.common-sidebar.rose,
+.common-sidebar.theme-rose,
+.common-sidebar[data-theme="rose"],
+.common-sidebar[data-theme="surveyManagement"],
+.common-sidebar[data-theme="survey-management"],
+.common-sidebar[data-theme="surveyCreation"],
+.common-sidebar[data-theme="survey-creation"] {
+    --sidebar-active-bar: #A24D66;
+    --sidebar-active-bg: #FBF2F4;
+    --sidebar-active-color: #A24D66;
+}
+
 
 /* Themes - Main Menu (Enhanced Style) */
 .purple .nav-link.main-nav-link.active {
@@ -1386,6 +1399,133 @@
     color: #1e3a8a;
 }
 
+/* Rose Burgundy Theme Overrides (Survey Management - 설문관리 #A24D66) */
+.rose .home-btn:hover {
+    color: #A24D66;
+    background: #FBF2F4;
+}
+
+.rose .logo-accent {
+    color: #A24D66;
+}
+
+.rose .module-menu-btn:hover,
+.rose .module-menu-btn.active {
+    background: #FBF2F4;
+    color: #A24D66;
+}
+
+.rose .module-link.active {
+    background: #FBF2F4;
+    color: #A24D66;
+}
+
+.rose .project-info-card.customer-mode:hover {
+    background: #FBF2F4 !important;
+    border-color: #E6BAC6 !important;
+}
+
+.rose .project-info-card:hover {
+    background: #fff;
+    border-color: #A24D66;
+}
+
+.rose .project-info-card:hover .project-settings-btn {
+    color: #A24D66;
+}
+
+.rose .project-info-card {
+    background: #FBF2F4;
+    border: 1px solid #E6BAC6;
+}
+
+.rose .project-title,
+.common-sidebar.rose .project-title {
+    color: #1e293b;
+}
+
+.rose .project-id-badge {
+    color: #833A50;
+    background: #F3DDE3;
+}
+
+.rose .project-settings-btn:hover {
+    color: #A24D66;
+}
+
+.rose .sidebar-nav {
+    background: #ffffff;
+    border-top: 1px solid #f1f5f9;
+    padding-top: 12px;
+}
+
+.rose .nav-group {
+    padding: 0 16px;
+}
+
+.rose .group-header {
+    padding-left: 6px;
+    padding-right: 6px;
+}
+
+.rose .group-title {
+    color: #475569;
+    font-weight: 700;
+    font-size: 13px;
+}
+
+.rose .nav-link:hover:not(.active):not(.disabled) {
+    background: #FBF2F4;
+    color: #833A50;
+}
+
+.rose .nav-link.active {
+    background: var(--sidebar-active-bg, #FBF2F4) !important;
+    color: var(--sidebar-active-color, #A24D66) !important;
+    font-weight: 700;
+    border-left: 4px solid var(--sidebar-active-bar, #A24D66) !important;
+    border-radius: 0 8px 8px 0 !important;
+    box-shadow: none !important;
+}
+
+.rose .nav-link.active .submenu-toggle-btn {
+    color: #A24D66;
+}
+
+.rose .sub-nav-link.active {
+    background: #FBF2F4;
+    color: #A24D66;
+    font-weight: 600;
+}
+
+.rose .sub-nav-link.active .sub-nav-step-badge {
+    background: #F3DDE3;
+    border-color: #A24D66;
+    color: #833A50;
+    font-weight: 700;
+}
+
+.rose .sub-nav-link.active .sub-nav-title {
+    color: #A24D66;
+    font-weight: 600;
+}
+
+.rose .menu-bar-refresh-btn:hover {
+    background: #FBF2F4;
+    color: #A24D66;
+    border-color: #E6BAC6;
+}
+
+.rose .menu-bar-action-btn:hover {
+    background: #FBF2F4;
+    color: #A24D66;
+}
+
+.rose .user-card:hover {
+    border-color: #A24D66;
+    color: #A24D66;
+}
+
 /* =======================================
    데이터 관리 - 신규 세팅 버튼 접힘 (Collapsed) 처리
 ======================================= */
@@ -1532,6 +1672,10 @@
     border-color: #1e3a8a;
 }
 
+.common-sidebar.rose button.sidebar-chatbot-toggle-row:hover {
+    border-color: #A24D66;
+}
+
 .sidebar-chatbot-left {
     display: inline-flex;
     align-items: center;
@@ -1608,6 +1752,11 @@
 .navy .sidebar-chatbot-switch.on {
     background: #1e3a8a;
     border-color: #1e3a8a;
+}
+
+.rose .sidebar-chatbot-switch.on {
+    background: #A24D66;
+    border-color: #A24D66;
 }
 
 .common-sidebar.collapsed .sidebar-chatbot-toggle-wrap {

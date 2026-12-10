@@ -27,7 +27,10 @@
     background-size: 12px 10px;
 }
 
-/* Purple - 설문제작 */
+/* Rose Burgundy - 설문관리 */
+[data-theme="surveyManagement"] input[type='checkbox']:checked+label::before,
+[data-theme="survey-management"] input[type='checkbox']:checked+label::before,
+[data-theme="surveyCreation"] input[type='checkbox']:checked+label::before,
 [data-theme="survey-creation"] input[type='checkbox']:checked+label::before {
     background: url('../images/checkbox_on_violet.png') no-repeat center #fff;
     background-size: 12px 10px;
@@ -58,6 +61,9 @@
     background-size: 24px 24px;
 }
 
+[data-theme="surveyManagement"] .iptBtn::after,
+[data-theme="survey-management"] .iptBtn::after,
+[data-theme="surveyCreation"] .iptBtn::after,
 [data-theme="survey-creation"] .iptBtn::after {
     background: url('../images/icon_dropdown_violet.png') no-repeat center;
     background-size: 24px 24px;
@@ -85,6 +91,9 @@
     background-size: 24px 24px;
 }
 
+[data-theme="surveyManagement"] .iconNoti::before,
+[data-theme="survey-management"] .iconNoti::before,
+[data-theme="surveyCreation"] .iconNoti::before,
 [data-theme="survey-creation"] .iconNoti::before {
     background: url('../images/icon_notice_violet.png') no-repeat center;
     background-size: 24px 24px;

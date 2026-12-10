@@ -257,7 +257,7 @@ const InfoSection = () => {
           <div className="hp-feature-list">
             <div className="hp-feature-item">
               <FileText className="hp-feature-icon" />
-              <span>설문제작</span>
+              <span>설문관리</span>
             </div>
 
             <div

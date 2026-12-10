@@ -4672,8 +4672,9 @@ footer {
     --primary-color: #7c3aed;
 }
 
+.survey-manage-theme,
 .survey-create-theme {
-    --primary-color: #A060FF;
+    --primary-color: #A24D66;
 }
 
 .data-dashboard-theme {
@@ -4779,41 +4780,51 @@ footer {
 }
 
 
-/* --- Survey Creation Theme (Purple) #A060FF --- */
+/* --- Survey Management Theme (Rose Burgundy) #A24D66 --- */
+.survey-manage-theme.modal .k-button-solid-primary,
+.survey-manage-theme.modal .btnM[themeColor="primary"],
 .survey-create-theme.modal .k-button-solid-primary,
 .survey-create-theme.modal .btnM[themeColor="primary"] {
-    background-color: #A060FF !important;
-    border-color: #A060FF !important;
+    background-color: #A24D66 !important;
+    border-color: #A24D66 !important;
     color: #fff !important;
 }
 
+.survey-manage-theme.modal .k-button-solid-primary:hover,
+.survey-manage-theme.modal .btnM[themeColor="primary"]:hover,
 .survey-create-theme.modal .k-button-solid-primary:hover,
 .survey-create-theme.modal .btnM[themeColor="primary"]:hover {
-    background-color: #8a4de3 !important;
-    border-color: #8a4de3 !important;
+    background-color: #833A50 !important;
+    border-color: #833A50 !important;
 }
 
+.survey-manage-theme.modal .btnTxt.type01,
 .survey-create-theme.modal .btnTxt.type01 {
-    color: #A060FF !important;
-    border-color: #A060FF !important;
+    color: #A24D66 !important;
+    border-color: #A24D66 !important;
 }
 
+.survey-manage-theme.modal .btnTxt.type01:hover,
 .survey-create-theme.modal .btnTxt.type01:hover {
-    background-color: #f8f3ff !important;
+    background-color: #FBF2F4 !important;
 }
 
+.modal.survey-manage-theme .iconNoti,
+.survey-manage-theme.modal .iconNoti,
 .modal.survey-create-theme .iconNoti,
 .survey-create-theme.modal .iconNoti {
     background: none !important;
 }
 
+.modal.survey-manage-theme .iconNoti::before,
+.survey-manage-theme.modal .iconNoti::before,
 .modal.survey-create-theme .iconNoti::before,
 .survey-create-theme.modal .iconNoti::before {
     content: '' !important;
     display: inline-block !important;
     width: 32px !important;
     height: 32px !important;
-    background: url("data:image/svg+xml,%3csvg width='24' height='24' viewBox='0 0 24 24' fill='none' xmlns='http://www.w3.org/2000/svg'%3e%3cpath d='M12 2C12.5523 2 13 2.44772 13 3V13C13 13.5523 12.5523 14 12 14C11.4477 14 11 13.5523 11 13V3C11 2.44772 11.4477 2 12 2Z' fill='%23A060FF'/%3e%3ccircle cx='12' cy='18' r='1.5' fill='%23A060FF'/%3e%3c/svg%3e") no-repeat center / contain !important;
+    background: url("data:image/svg+xml,%3csvg width='24' height='24' viewBox='0 0 24 24' fill='none' xmlns='http://www.w3.org/2000/svg'%3e%3cpath d='M12 2C12.5523 2 13 2.44772 13 3V13C13 13.5523 12.5523 14 12 14C11.4477 14 11 13.5523 11 13V3C11 2.44772 11.4477 2 12 2Z' fill='%23A24D66'/%3e%3ccircle cx='12' cy='18' r='1.5' fill='%23A24D66'/%3e%3c/svg%3e") no-repeat center / contain !important;
     vertical-align: middle !important;
     margin-right: 8px !important;
 }
@@ -4974,41 +4985,51 @@ footer {
 }
 
 
-/* --- Survey Creation Theme (Purple) #A060FF --- */
+/* --- Survey Management Theme (Rose Burgundy) #A24D66 --- */
+.survey-manage-theme.modal .k-button-solid-primary,
+.survey-manage-theme.modal .btnM[themeColor="primary"],
 .survey-create-theme.modal .k-button-solid-primary,
 .survey-create-theme.modal .btnM[themeColor="primary"] {
-    background-color: #A060FF !important;
-    border-color: #A060FF !important;
+    background-color: #A24D66 !important;
+    border-color: #A24D66 !important;
     color: #fff !important;
 }
 
+.survey-manage-theme.modal .k-button-solid-primary:hover,
+.survey-manage-theme.modal .btnM[themeColor="primary"]:hover,
 .survey-create-theme.modal .k-button-solid-primary:hover,
 .survey-create-theme.modal .btnM[themeColor="primary"]:hover {
-    background-color: #8a4de3 !important;
-    border-color: #8a4de3 !important;
+    background-color: #833A50 !important;
+    border-color: #833A50 !important;
 }
 
+.survey-manage-theme.modal .btnTxt.type01,
 .survey-create-theme.modal .btnTxt.type01 {
-    color: #A060FF !important;
-    border-color: #A060FF !important;
+    color: #A24D66 !important;
+    border-color: #A24D66 !important;
 }
 
+.survey-manage-theme.modal .btnTxt.type01:hover,
 .survey-create-theme.modal .btnTxt.type01:hover {
-    background-color: #f8f3ff !important;
+    background-color: #FBF2F4 !important;
 }
 
+.modal.survey-manage-theme .iconNoti,
+.survey-manage-theme.modal .iconNoti,
 .modal.survey-create-theme .iconNoti,
 .survey-create-theme.modal .iconNoti {
     background: none !important;
 }
 
+.modal.survey-manage-theme .iconNoti::before,
+.survey-manage-theme.modal .iconNoti::before,
 .modal.survey-create-theme .iconNoti::before,
 .survey-create-theme.modal .iconNoti::before {
     content: '' !important;
     display: inline-block !important;
     width: 32px !important;
     height: 32px !important;
-    background: url("data:image/svg+xml,%3csvg width='24' height='24' viewBox='0 0 24 24' fill='none' xmlns='http://www.w3.org/2000/svg'%3e%3cpath d='M12 2C12.5523 2 13 2.44772 13 3V13C13 13.5523 12.5523 14 12 14C11.4477 14 11 13.5523 11 13V3C11 2.44772 11.4477 2 12 2Z' fill='%23A060FF'/%3e%3ccircle cx='12' cy='18' r='1.5' fill='%23A060FF'/%3e%3c/svg%3e") no-repeat center / contain !important;
+    background: url("data:image/svg+xml,%3csvg width='24' height='24' viewBox='0 0 24 24' fill='none' xmlns='http://www.w3.org/2000/svg'%3e%3cpath d='M12 2C12.5523 2 13 2.44772 13 3V13C13 13.5523 12.5523 14 12 14C11.4477 14 11 13.5523 11 13V3C11 2.44772 11.4477 2 12 2Z' fill='%23A24D66'/%3e%3ccircle cx='12' cy='18' r='1.5' fill='%23A24D66'/%3e%3c/svg%3e") no-repeat center / contain !important;
     vertical-align: middle !important;
     margin-right: 8px !important;
 }

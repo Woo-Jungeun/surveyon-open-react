@@ -290,7 +290,7 @@ function ModalProvider(props) {
     // 테마 클래스 결정 (경로 기반)
     const getThemeClass = (path) => {
         if (path === "/" || path === "/login") return "purple-theme";
-        if (path.startsWith("/survey_creation")) return "survey-create-theme";
+        if (path.startsWith("/survey_management") || path.startsWith("/survey_creation")) return "survey-manage-theme";
         if (path.startsWith("/data_status")) return "data-dashboard-theme";
         if (path.startsWith("/data_management")) return "data-management-theme";
         if (path.startsWith("/field_management")) return "field-management-theme";

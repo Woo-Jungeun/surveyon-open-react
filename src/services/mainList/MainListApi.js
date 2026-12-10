@@ -11,7 +11,7 @@ import { loadingSpinnerContext } from "@/components/common/LoadingSpinner.jsx";
  */
 export const resolveMenuCodeFromPath = (pathname = "", fromState = "") => {
     const p = String(pathname || "");
-    if (p.startsWith("/survey_creation") || fromState === "survey_creation") return "c";
+    if (p.startsWith("/survey_management") || p.startsWith("/survey_creation") || fromState === "survey_management" || fromState === "survey_creation") return "c";
     if (p.startsWith("/data_management") || fromState === "data_management") return "d";
     if (p.startsWith("/data_status") || fromState === "data_status") return "s";
     if (p.startsWith("/field_management") || fromState === "field_management") return "a";

@@ -116,7 +116,7 @@ function LoadingSpinner(props) {
     // react-router-dom의 useLocation은 <Router> 외부에서 사용 시 충돌하므로 window.location 사용
     const getThemeClass = (path) => {
         if (!path || path === "/" || path === "/login") return "purple-theme";
-        if (path.startsWith("/survey_creation")) return "survey-create-theme";
+        if (path.startsWith("/survey_management") || path.startsWith("/survey_creation")) return "survey-manage-theme";
         if (path.startsWith("/data_status") || path.startsWith("/dp_request_preview")) return "data-dashboard-theme";
         if (path.startsWith("/data_management")) return "data-management-theme";
         if (path.startsWith("/field_management")) return "field-management-theme";

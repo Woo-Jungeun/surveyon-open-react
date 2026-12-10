@@ -11,7 +11,7 @@ const SURVEYON_FAVICON_DATA_URI = `data:image/svg+xml;utf8,${encodeURIComponent(
  * 설문온 전체 서비스 공통 프레임 레이아웃 (AppLayout)
  * - 1번 사이드바 + 3번 푸터 + 중앙 콘텐츠 영역(children 또는 React Router Outlet)
  *
- * @param {'hsrt'|'dataManagement'|'aiOpenAnalysis'|'fieldManagement'} [service='hsrt'] - 대상 서비스 타입
+ * @param {'hsrt'|'dataManagement'|'aiOpen'|'aiOpenAnalysis'|'fieldManagement'|'surveyManagement'} [service='hsrt'] - 대상 서비스 타입
  * @param {boolean} [hideFooter=false] - 푸터 숨김 여부
  * @param {boolean} [hideSidebar=false] - 사이드바 숨김 여부
  * @param {object} [sidebarProps] - AppSidebar로 전달할 추가 prop
@@ -37,7 +37,9 @@ const AppLayout = ({
         dataManagement: 'dataManagement',
         aiOpen: 'aiOpen',
         aiOpenAnalysis: 'aiOpen',
-        fieldManagement: 'fieldManagement'
+        fieldManagement: 'fieldManagement',
+        surveyManagement: 'surveyManagement',
+        surveyCreation: 'surveyManagement'
     };
     const resolvedTheme = dataTheme || serviceThemeMap[service] || 'hsrt';
 

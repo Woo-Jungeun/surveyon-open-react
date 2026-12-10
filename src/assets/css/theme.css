@@ -39,35 +39,36 @@
     --header-bg-gradient: linear-gradient(to right, #FFF7ED, #FFEDD5);
 }
 
-/* Theme: 설문제작 (Purple) */
+/* Theme: 설문관리 (Rose Burgundy) */
+[data-theme="surveyManagement"],
+[data-theme="survey-management"],
+[data-theme="surveyCreation"],
 [data-theme="survey-creation"] {
-    /* More sophisticated Purple */
-    --primary-color: #8B5CF6;
-    /* Violet 500 */
-    --primary-hover: #7C3AED;
-    /* Violet 600 */
-    --primary-focus: #6D28D9;
-    /* Violet 700 */
-    --primary-dark: #5B21B6;
-    /* Violet 800 */
+    --sm: #A24D66;
+    --sm-dk: #833A50;
+    --sm-bg: #FBF2F4;
+    --sm-soft: #F3DDE3;
+    --sm-line: #E6BAC6;
 
-    --primary-bg-light: rgba(139, 92, 246, 0.08);
-    --primary-bg-medium: rgba(139, 92, 246, 0.15);
-    --primary-bg-hover: #F5F3FF;
-    /* Violet 50 */
-    --primary-bg-selected: #EDE9FE;
-    /* Violet 100 */
+    --primary-color: #A24D66;
+    --primary-hover: #833A50;
+    --primary-focus: #833A50;
+    --primary-dark: #833A50;
 
-    --primary-border: #8B5CF6;
-    --primary-border-light: #C4B5FD;
-    /* Violet 300 */
-    --primary-border-hover: #7C3AED;
-    --primary-border-focus: #6D28D9;
+    --primary-bg-light: #FBF2F4;
+    --primary-bg-medium: #F3DDE3;
+    --primary-bg-hover: #FBF2F4;
+    --primary-bg-selected: #F3DDE3;
 
-    --primary-text: #8B5CF6;
-    --primary-text-dark: #5B21B6;
+    --primary-border: #A24D66;
+    --primary-border-light: #E6BAC6;
+    --primary-border-hover: #833A50;
+    --primary-border-focus: #833A50;
 
-    --header-bg-gradient: linear-gradient(to right, #F5F3FF, #EDE9FE);
+    --primary-text: #A24D66;
+    --primary-text-dark: #833A50;
+
+    --header-bg-gradient: linear-gradient(to right, #FBF2F4, #F3DDE3);
 }
 
 /* Theme: H-SRT (Blue) */

@@ -8,7 +8,7 @@ export const SURVEYON_CHART_FONT_FAMILY =
     "'Spoqa Han Sans Neo', 'Pretendard', 'Noto Sans KR', -apple-system, BlinkMacSystemFont, sans-serif";
 
 /**
- * 설문온 5대 테마별 Kendo Chart 표준 시리즈 팔레트 (12색)
+ * 설문온 6대 테마별 Kendo Chart 표준 시리즈 팔레트 (12색)
  * - 1순위 색상은 각 대메뉴 시그니처 컬러, 이후 보조·대비 색상으로 다중 시리즈 가독성 보장
  */
 export const SURVEYON_CHART_PALETTES = {
@@ -36,6 +36,11 @@ export const SURVEYON_CHART_PALETTES = {
     aiOpen: [
         '#F97316', '#F59E0B', '#3B82F6', '#10B981', '#8B5CF6', '#EC4899',
         '#EA580C', '#0EA5E9', '#14B8A6', '#6366F1', '#84CC16', '#64748B'
+    ],
+    // 5. 설문관리 (로즈 버건디 계열 #A24D66)
+    surveyManagement: [
+        '#A24D66', '#833A50', '#D4748E', '#3B82F6', '#10B981', '#F59E0B',
+        '#6366F1', '#14B8A6', '#8B5CF6', '#0EA5E9', '#E6BAC6', '#64748B'
     ]
 };
 
@@ -172,6 +177,14 @@ export function normalizeSurveyonThemeKey(rawTheme) {
     if (t === 'fieldManagement' || t === 'field-management') return 'fieldManagement';
     if (t === 'aiOpen' || t === 'aiOpenAnalysis' || t === 'ai-open-analysis' || t === 'ai-analysis') {
         return 'aiOpen';
+    }
+    if (
+        t === 'surveyManagement' ||
+        t === 'survey-management' ||
+        t === 'surveyCreation' ||
+        t === 'survey-creation'
+    ) {
+        return 'surveyManagement';
     }
     return 'base';
 }

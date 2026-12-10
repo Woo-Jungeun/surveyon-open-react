@@ -195,7 +195,7 @@ const Login = () => {
                     </div>
 
                     <div className="login-bottom-menu">
-                        <span>설문제작</span>
+                        <span>설문관리</span>
                         <span>•</span>
                         <span>데이터분석</span>
                         <span>•</span>

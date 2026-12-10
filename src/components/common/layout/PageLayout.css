@@ -4,11 +4,12 @@
    ========================================================================== */
 
 /* ==========================================================================
-   4대 서비스 테마 색상 정의 (색상만 테마별 자동 전환)
+   5대 서비스 테마 색상 정의 (색상만 테마별 자동 전환)
    - H-SRT: Blue 계열 (#3b82f6)
    - 데이터관리: Green 계열 (#16a34a)
    - AI 오픈분석: Orange 계열 (#ff6b35)
    - 실사관리: Navy 계열 (#1e3a8a)
+   - 설문관리: Rose Burgundy 계열 (#A24D66)
    ========================================================================== */
 :root {
     --ds-page-bg: #f8fafc;
@@ -47,6 +48,22 @@
     --ds-primary-hover: #1e40af;
     --ds-primary-light: #e0e7ff;
     --ds-primary-border: #c7d2fe;
+}
+
+[data-theme="surveyManagement"],
+[data-theme="survey-management"],
+[data-theme="surveyCreation"],
+[data-theme="survey-creation"] {
+    --sm: #A24D66;
+    --sm-dk: #833A50;
+    --sm-bg: #FBF2F4;
+    --sm-soft: #F3DDE3;
+    --sm-line: #E6BAC6;
+
+    --ds-primary: #A24D66;
+    --ds-primary-hover: #833A50;
+    --ds-primary-light: #FBF2F4;
+    --ds-primary-border: #E6BAC6;
 }
 
 /* --------------------------------------------------------------------------
@@ -161,6 +178,13 @@
 [data-theme="hsrt"] .page-header-title::before,
 [data-theme="data-dashboard"] .page-header-title::before {
     background: var(--srt-primary-500, #3b82f6) !important;
+}
+
+[data-theme="surveyManagement"] .page-header-title::before,
+[data-theme="survey-management"] .page-header-title::before,
+[data-theme="surveyCreation"] .page-header-title::before,
+[data-theme="survey-creation"] .page-header-title::before {
+    background: #A24D66 !important;
 }
 
 .page-header-actions {
@@ -282,6 +306,28 @@
     color: #ffffff !important;
     transform: translateY(-1px);
     box-shadow: 0 4px 6px rgba(37, 99, 235, 0.3);
+}
+
+[data-theme="surveyManagement"] .cmn-btn.cmn-btn-primary,
+[data-theme="surveyManagement"] .cmn-btn-primary,
+[data-theme="survey-management"] .cmn-btn.cmn-btn-primary,
+[data-theme="survey-management"] .cmn-btn-primary,
+[data-theme="surveyCreation"] .cmn-btn.cmn-btn-primary,
+[data-theme="surveyCreation"] .cmn-btn-primary,
+[data-theme="survey-creation"] .cmn-btn.cmn-btn-primary,
+[data-theme="survey-creation"] .cmn-btn-primary {
+    box-shadow: 0 2px 4px rgba(162, 77, 102, 0.22);
+}
+
+[data-theme="surveyManagement"] .cmn-btn.cmn-btn-primary:hover:not(:disabled),
+[data-theme="surveyManagement"] .cmn-btn-primary:hover:not(:disabled),
+[data-theme="survey-management"] .cmn-btn.cmn-btn-primary:hover:not(:disabled),
+[data-theme="survey-management"] .cmn-btn-primary:hover:not(:disabled),
+[data-theme="surveyCreation"] .cmn-btn.cmn-btn-primary:hover:not(:disabled),
+[data-theme="surveyCreation"] .cmn-btn-primary:hover:not(:disabled),
+[data-theme="survey-creation"] .cmn-btn.cmn-btn-primary:hover:not(:disabled),
+[data-theme="survey-creation"] .cmn-btn-primary:hover:not(:disabled) {
+    box-shadow: 0 4px 6px rgba(131, 58, 80, 0.28);
 }
 
 .cmn-btn.cmn-btn-primary:active:not(:disabled),

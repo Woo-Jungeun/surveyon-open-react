@@ -5,7 +5,8 @@ const ThemeContext = createContext();
 
 // Route to theme mapping
 const routeThemeMap = {
-  '/survey_creation': 'survey-creation',
+  '/survey_management': 'survey-management',
+  '/survey_creation': 'survey-management',
   '/data_status': 'data-dashboard',
   '/data_management': 'data-management',
   '/field_management': 'field-management',
