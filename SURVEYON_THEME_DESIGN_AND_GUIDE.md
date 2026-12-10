@@ -49,7 +49,7 @@ flowchart TB
 패키지를 설치하면(`node_modules/surveyon-common`) 레이아웃·사이드바·인증·모달·Kendo 표준 래퍼가 한 번에 제공됩니다.
 
 ```text
-surveyon-common/  (Git: https://github.com/woojungeun97/surveyon-theme.git)
+surveyon-common/  (중앙 Bare Git: J:\01. 각 부서 내 자료\15. 솔루션본부\Z. AI솔루션팀\프로젝트-설문온\Git\surveyon-theme.git)
 ├── index.js                         # 패키지 통합 엔트리 (모든 공통 컴포넌트·훅·API export)
 ├── package.json                     # 공통 의존성 정의 (Kendo React v7.3, Redux 등)
 ├── assets/
@@ -119,50 +119,61 @@ surveyon-common/  (Git: https://github.com/woojungeun97/surveyon-theme.git)
 
 ---
 
-## 4. 설치(`install`) · 업데이트(`update`) · 마스터 배포 방법
+## 4. 사내 J방 로컬 Git 기반 설치(`install`) · 업데이트(`update`) · 마스터 배포 방법
+
+> **사내 로컬 Git 구조 안내**  
+> 테마 마스터(우)가 중앙 Bare 저장소(`J:\...\Git\surveyon-theme.git`)에 `main` 브랜치를 Push하면, 저장소 훅(`post-receive`)이 자동으로 **`J:\01. 각 부서 내 자료\15. 솔루션본부\Z. AI솔루션팀\프로젝트-설문온\Git\_browse\surveyon-theme\main`** 폴더에 최신 패키지를 펼쳐 놓습니다.  
+> Windows `npm`은 한글·공백이 포함된 `git+file://` 경로에서 파싱 오류가 발생하므로, 각 파트 개발자는 반드시 아래 **`--install-links "file:J:/.../_browse/surveyon-theme/main"`** 표준 명령어로 로컬 `node_modules`에 실제 파일 복사 설치를 수행합니다.
 
 ### 1) [각 파트 개발자] 신규 프로젝트 초기 설치
-> 최신 Vite(`npm create vite@latest`)는 React 19를 기본 설치하므로, Kendo UI 및 공통 스토어 호환을 위해 **반드시 React 18(`^18.2.0`)로 고정**한 뒤 `surveyon-theme.git`을 설치합니다.
+> 최초 1회 PC 환경 설정(`git config --global --add safe.directory '*'` 등 로컬 Git 지침 3장)이 완료된 상태에서, 반드시 **본인 로컬 PC(`D:\dev\...` 등)** 에서 실행합니다. (최신 Vite는 React 19를 기본 설치하므로 **React 18(`^18.2.0`) 고정 필수**)
 
-```bash
-# 1. Vite React 프로젝트 생성
+```powershell
+# 1. 본인 로컬 PC 작업 폴더에서 Vite React 프로젝트 생성 (또는 본인 저장소 git clone 후 진입)
 npm create vite@latest my-surveyon-service -- --template react
 cd my-surveyon-service
 
 # 2. React 18 버전 고정 (React 19 사용 금지)
 npm install react@^18.2.0 react-dom@^18.2.0
 
-# 3. 설문온 공통 테마/사이드바 패키지 설치
-npm install git+https://github.com/woojungeun97/surveyon-theme.git
+# 3. 사내 J방 공통 테마/사이드바 패키지 복사 설치 (--install-links 필수: 심볼릭 링크 대신 로컬 실제 폴더로 복사)
+npm install --install-links "file:J:/01. 각 부서 내 자료/15. 솔루션본부/Z. AI솔루션팀/프로젝트-설문온/Git/_browse/surveyon-theme/main"
 
 # 4. J방(J:\01. 각 부서 내 자료\15. 솔루션본부\Z. AI솔루션팀\KendoReact)의 telerik-license.txt 를 프로젝트 루트에 넣은 뒤 활성화
 npx kendo-ui-license activate
 ```
 
 ### 2) [각 파트 개발자] 공통 테마/사이드바 업데이트 반영 방법
-테마 마스터로부터 **`surveyon-theme.git` 업데이트 배포 공지**를 받으면 본인 프로젝트 터미널에서 아래 명령어를 실행합니다:
+테마 마스터로부터 **`surveyon-theme.git` 업데이트 배포 공지**를 받았을 때, 로컬 `file:` 패키지는 기존 `node_modules/surveyon-common` 캐시 폴더를 지우고 재설치해야 버전 번호 변경 없이도 J방 최신 파일이 100% 덮어써집니다:
 
-```bash
-# Git 저장소 기반 패키지는 install 명령어를 다시 실행해야 최신 커밋을 가장 확실하게 가져옵니다.
-npm install git+https://github.com/woojungeun97/surveyon-theme.git
+```powershell
+# [방법 A] AI 초기 세팅 프롬프트로 생성한 프로젝트 (package.json 에 theme:update 스크립트 자동 내장)
+npm run theme:update
 
-# 로컬 개발 서버 재시작 (캐시 강제 갱신 권장)
+# [방법 B] PowerShell 직접 실행 (스크립트 미등록 프로젝트 공통)
+Remove-Item -Recurse -Force node_modules/surveyon-common -ErrorAction SilentlyContinue; npm install --install-links "file:J:/01. 각 부서 내 자료/15. 솔루션본부/Z. AI솔루션팀/프로젝트-설문온/Git/_browse/surveyon-theme/main"
+
+# 업데이트 직후 Vite 캐시를 비우며 로컬 개발 서버 재시작
 npx vite --force
 ```
 
-### 3) [테마 마스터(우)] 공통 소스 수정 후 커밋 · 배포 절차
-```bash
+### 3) [테마 마스터(우)] 공통 소스 수정 후 J방 커밋 · 배포 절차
+```powershell
 cd surveyon-common
+
+# (최초 1회만) 사내 J방 Bare 저장소 원격 연결
+git remote add jdrive "J:\01. 각 부서 내 자료\15. 솔루션본부\Z. AI솔루션팀\프로젝트-설문온\Git\surveyon-theme.git"
 
 # 1. 변경 파일 확인 및 스테이징
 git status
 git add .
 
-# 2. 커밋 및 원격 저장소(surveyon-theme.git) 푸시
-git commit -m "feat: 실사관리 신규 상세메뉴 URL 연결 및 Kendo Chart 테마 추가"
-git push origin main
+# 2. 커밋 및 J방 중앙 저장소(surveyon-theme.git) 푸시
+#    -> Push 즉시 post-receive 훅이 J:\...\Git\_browse\surveyon-theme\main 폴더를 자동 최신화합니다!
+git commit -m "feat: 설문관리 신규 상세메뉴 URL 연결 및 테마 업데이트"
+git push jdrive main
 ```
-푸시 완료 후 팀 채널에 **`[변경 요약 / 업데이트 명령어 1줄]`** 을 공지합니다.
+푸시 완료 후 팀 채널에 **`[변경 요약 / npm run theme:update 업데이트 안내]`** 를 공지합니다.
 
 ---
 
@@ -182,11 +193,13 @@ git push origin main
 - 첫 화면 컴포넌트 및 기본 경로: SamplePage / 경로: /survey_management/setting
 - 2차 세부메뉴(SubSidebar) 사용 여부: 사용 (preset="surveySetting", activeKey="overview")  # (불필요 시 '미사용' 으로 변경)
 
-[1단계: 프로젝트 생성 및 공통 패키지 설치]
+[1단계: 프로젝트 생성 및 사내 J방 공통 패키지 설치]
 1. 현재 폴더에 package.json이 없다면 Vite + React 프로젝트를 생성해.
    - 단, surveyon-common 및 Kendo UI 호환을 위해 react, react-dom은 반드시 ^18.2.0 버전으로 맞춰서 설치할 것 (React 19 사용 금지).
-2. 사내 공통 테마/사이드바 패키지를 아래 Git 주소에서 설치해:
-   npm install git+https://github.com/woojungeun97/surveyon-theme.git
+2. 사내 공용 J드라이브에 배포된 공통 테마/사이드바 패키지(surveyon-theme.git 자동 펼침 경로)를 아래 명령어로 복사 설치해 (`--install-links` 옵션 필수 — Windows 한글/공백 경로에서 `git+file://` 은 사용하지 말 것):
+   npm install --install-links "file:J:/01. 각 부서 내 자료/15. 솔루션본부/Z. AI솔루션팀/프로젝트-설문온/Git/_browse/surveyon-theme/main"
+   그리고 추후 테마 업데이트 공지 시 한 줄로 최신 파일을 덮어쓸 수 있도록 package.json의 "scripts"에 아래 스크립트도 함께 등록해 줘:
+   "theme:update": "node -e \"require('fs').rmSync('node_modules/surveyon-common',{recursive:true,force:true})\" && npm install --install-links \"file:J:/01. 각 부서 내 자료/15. 솔루션본부/Z. AI솔루션팀/프로젝트-설문온/Git/_browse/surveyon-theme/main\""
 
 [2단계: 공식 가이드 문서 · Kendo 라이선스 복사 및 필독 (코드 작성 전 필수)]
 3. 방금 설치된 node_modules/surveyon-common/ 폴더 안에 있는 아래 공식 가이드 문서 3개를 프로젝트 최상위 루트(./)로 복사해:
@@ -406,9 +419,9 @@ sequenceDiagram
     participant Git as surveyon-theme.git
 
     Dev->>Master: 1. 본인 IIS 배포 완료 후 확정 URL 전달 (1차/2차 메뉴 위치 · URL · 권한)
-    Master->>Git: 2. AppSidebar / SubSidebar 프리셋 URL 매핑 반영 · Push
+    Master->>Git: 2. AppSidebar / SubSidebar 프리셋 URL 매핑 반영 · J방 Push (_browse 자동 갱신)
     Master-->>Dev: 3. 팀 채널 배포 공지
-    Dev->>Git: 4. npm install 로 최신 사이드바 반영 (전 담당자 메뉴 자동 연결)
+    Dev->>Git: 4. npm run theme:update 로 최신 사이드바 반영 (전 담당자 메뉴 자동 연결)
 ```
 
 - **배포 URL 확정 후 마스터(우)에게 전달할 양식 (메신저로 간단히 전달)**:
