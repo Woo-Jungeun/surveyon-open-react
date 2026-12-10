@@ -12,7 +12,7 @@
 flowchart TB
     subgraph Common["공통 마스터 저장소: surveyon-theme.git (surveyon-common)"]
         Sidebar["통합 메뉴 사이드바 (AppSidebar)"]
-        Layout["공통 프레임 (AppLayout · Header · Footer · 챗봇)"]
+        Layout["공통 프레임 (AppLayout · SubSidebar · Header · Footer · 챗봇)"]
         Theme["5대 대메뉴 테마 CSS · Kendo Grid/Chart 테마 · 테마 API"]
     end
 
@@ -356,7 +356,7 @@ export const CustomSubMenuPage = () => {
 
 ### 2) 각 서비스 개발자가 배포 전 맞춰야 할 3가지 체크리스트
 1. **`vite.config.js`의 `base` 경로를 본인 IIS 가상 디렉터리와 반드시 일치**:
-   - 본인 화면을 배포할 IIS 폴더 주소가 `https://stest.hrc.kr/내폴더명/` 이라면, `vite.config.js`에도 반드시 `base: '/내폴더명/'` 을 지정해야 합니다. *(예: `base: '/field_management/'` 또는 담당자별 독립 IIS 폴더 사용 시 `base: '/survey_hong/'` 등)*
+   - 본인 화면을 배포할 IIS 폴더 주소가 `https://stest.hrc.kr/내폴더명/` 이라면, `vite.config.js`에도 반드시 `base: '/내폴더명/'` 을 지정해야 합니다. *(예: `base: '/field_management/'` 또는 모듈별 독립 IIS 폴더 사용 시 해당 폴더 경로 그대로 지정)*
    - `base`를 기본값 `'/'`로 둔 채 하위 IIS 폴더에 배포하면 JS/CSS 정적 파일을 최상위 루트(`/assets/...`)에서 찾게 되어 404 빈 화면이 발생하므로 주의하세요.
    - 같은 대메뉴(예: 설문관리) 안에서 여러 담당자가 각자 다른 IIS 폴더로 배포하더라도, 공통 사이드바(`Sidebar.jsx`)가 내 `base` 폴더 밖의 타 담당자 메뉴 URL 클릭 시 자동으로 같은 창 서버 이동(`window.location.href`)을 수행하므로 세부 화면 URL은 각자 자유롭게 만든 뒤 마스터(우)에게 전달만 하면 됩니다.
 2. **라우트 기본 진입점 & 와일드카드 처리**: 공통 사이드바(☰)나 메뉴 링크로 진입했을 때 첫 화면으로 연결되도록 `<Navigate to="..." replace />` 처리
