@@ -166,30 +166,63 @@ git push origin main
 
 ---
 
-## 5. 새 프로젝트 생성 직후 AI 프롬프트 입력 템플릿 (복사용)
+## 5. 새 프로젝트 생성부터 초기 설치·세팅까지 한 번에 끝내는 AI 프롬프트 (복사용)
 
-Cursor, Antigravity, Claude Code 등 AI 코딩 도구를 쓰시는 경우, **4번 초기 설치(`npm install`)를 마친 직후 아래 프롬프트를 통째로 복사해 첫 지시로 입력**하면 표준 세팅이 한 번에 완료됩니다. *(대괄호 `[ ]` 부분만 본인 파트에 맞게 바꿔서 입력하세요.)*
+빈 폴더(또는 방금 `git clone` 받은 빈 저장소)에서 Cursor, Antigravity, Claude Code 등 AI 코딩 도구를 열고 **아래 프롬프트를 통째로 복사해 첫 지시로 입력**하면 **프로젝트 생성 → React 18 고정 → `surveyon-theme.git` 설치 → J방 Kendo 라이선스 활성화 → 표준 환경 세팅 → 빌드 검증**까지 한 번에 완료됩니다.  
+*(맨 위 `[프로젝트 정보]` 4줄만 본인 담당 파트에 맞게 바꿔서 입력하세요.)*
 
 ```text
-현재 프로젝트에 사내 공통 패키지 `surveyon-common`(surveyon-theme.git)이 설치되어 있어.
-코드를 작성하기 전에 반드시 아래 3개 문서를 순서대로 먼저 읽고 모든 제약 규칙을 100% 준수해서 초기 프로젝트 세팅을 구성해 줘.
+[AI 초기 세팅 프롬프트]
+너는 지금 설문온(SulmunOn) 신규 프론트엔드 프로젝트를 처음부터 초기 세팅하는 역할이야.
+임의로 추측해서 코드를 짜지 말고, 반드시 아래 1단계~4단계 순서를 정확히 지켜서 세팅해 줘.
 
-1. `node_modules/surveyon-common/DEVELOPER_QUICK_START.md`
-2. `node_modules/surveyon-common/AI_CODING_RULES.md`
-3. `node_modules/surveyon-common/THEME_DEVELOPMENT_GUIDE.md`
+[프로젝트 정보]
+- 담당 서비스 키(service): surveyManagement  # (선택: surveyManagement | hsrt | dataManagement | fieldManagement | aiOpen 중 택1)
+- 서비스 베이스 경로(base): /survey_management  # (본인 IIS 배포 하위 경로, 예: /survey_management, /field_management, /data_management, /data_status, /ai_open_analysis 등)
+- 첫 화면 컴포넌트 및 기본 경로: SamplePage / 경로: /survey_management/setting
+- 2차 세부메뉴(SubSidebar) 사용 여부: 사용 (preset="surveySetting", activeKey="overview")  # (불필요 시 '미사용' 으로 변경)
 
-[내 담당 서비스 정보]
-- 서비스 키 (`AppLayout` service prop): `[예: surveyManagement]`  (surveyManagement | hsrt | dataManagement | fieldManagement | aiOpen 중 택1)
-- 서비스 베이스 경로 (`vite.config.js` base): `[예: /survey_management/]`
-- 기본 진입 라우트 경로: `[예: /survey_management/setting]`
-- 첫 화면 제목: `[예: 셋팅 현황]`
+[1단계: 프로젝트 생성 및 공통 패키지 설치]
+1. 현재 폴더에 package.json이 없다면 Vite + React 프로젝트를 생성해.
+   - 단, surveyon-common 및 Kendo UI 호환을 위해 react, react-dom은 반드시 ^18.2.0 버전으로 맞춰서 설치할 것 (React 19 사용 금지).
+2. 사내 공통 테마/사이드바 패키지를 아래 Git 주소에서 설치해:
+   npm install git+https://github.com/woojungeun97/surveyon-theme.git
 
-[초기 세팅 작업 지시]
-1) `vite.config.js`: 가이드 표준 템플릿 그대로 `base`, ESM `@` alias, React 중복 방지 `resolve.dedupe`, `optimizeDeps` (`exclude: ['surveyon-common']` 및 CJS `include` 목록), `https://stest.hrc.kr` API 프록시(`^/APIs`, `^/o`)를 설정해 줘.
-2) `index.html` & 기본 CSS 정리: `node_modules/surveyon-common/assets/images/favicon.svg`를 `public/favicon.svg`로 복사해 연결하고 `<title>설문온</title>`로 맞춘 뒤, Vite 기본 `index.css` / `App.css`의 불필요한 기본 스타일(폰트·버튼 패딩 등)을 비워 줘.
-3) `src/main.jsx`: `@progress/kendo-licensing`, Redux `store`/`persistor`, Kendo 한글 로케일(CLDR), `LoadingProvider`, `ModalProvider`를 연결하고, 반드시 `@progress/kendo-theme-default/dist/all.css`를 먼저 import한 다음 `surveyon-common/assets/css/surveyon-theme.css`를 import해 줘.
-4) `src/App.jsx`: `<AppLayout service="[예: surveyManagement]">`로 라우트를 감싸고, `/` 및 와일드카드(`/*`) 진입 시 기본 진입 경로로 리다이렉트되게 구성해 줘. (프로젝트 선택 모달과 AI 챗봇은 AppLayout에 이미 내장되어 있으니 중복 구현하지 마.)
-5) 샘플 첫 화면: `<PageContainer>` 안에 표준 `cmn-btn` 버튼, Kendo `<Grid>`(height 100% fit), `<ThemedKendoChart>` 샘플을 하나씩 배치하고(2차 세부메뉴가 필요한 화면이면 `subSidebar={<SubSidebar ... />}` 사용), Hex 색상 하드코딩 없이 CSS 변수(`var(--primary-color)` 등)만 사용해 줘. 또한 `useEffect` 의존성 배열에 `loading`, `modal`을 절대 넣지 마.
+[2단계: 공식 가이드 문서 · Kendo 라이선스 복사 및 필독 (코드 작성 전 필수)]
+3. 방금 설치된 node_modules/surveyon-common/ 폴더 안에 있는 아래 공식 가이드 문서 3개를 프로젝트 최상위 루트(./)로 복사해:
+   - DEVELOPER_QUICK_START.md
+   - AI_CODING_RULES.md
+   - THEME_DEVELOPMENT_GUIDE.md
+   그리고 사내 공용 드라이브 `J:\01. 각 부서 내 자료\15. 솔루션본부\Z. AI솔루션팀\KendoReact\telerik-license.txt` 파일을 프로젝트 최상위 루트(`./telerik-license.txt`)로 복사해. (만약 J드라이브에 접근할 수 없는 환경이라면 사용자에게 루트에 telerik-license.txt 배치를 안내할 것)
+4. 설정 파일이나 화면 코드를 한 줄이라도 작성하기 전에, 반드시 복사한 DEVELOPER_QUICK_START.md (1순위) -> AI_CODING_RULES.md (2순위) -> THEME_DEVELOPMENT_GUIDE.md (3순위) 순서로 전문을 읽고 모든 제약조건(특히 loading/modal 의존성 배열 무한루프 절대 금지, Kendo React Grid & ThemedKendoChart 필수 사용, SubSidebar 규격, API resultjson 응답 구조, showErrorAlert(status, msg) 인자 규격, 서비스별 라우팅·멀티 IIS 연동 규칙)을 숙지해.
+
+[3단계: 가이드 규격 기준 초기 환경 세팅]
+읽은 문서(DEVELOPER_QUICK_START.md, AI_CODING_RULES.md)의 표준 템플릿을 100% 준수해서 아래 항목을 구성해:
+5. Kendo 라이선스 등록 및 활성화:
+   - 루트의 telerik-license.txt 내용을 바탕으로 .env에 TELERIK_LICENSE 환경변수를 설정하고, .gitignore에 .env와 telerik-license.txt를 반드시 추가해.
+   - src/main.jsx 최상단 첫 줄에 import '@progress/kendo-licensing'; 을 추가한 후, npx kendo-ui-license activate 를 실행해 워터마크를 제거해.
+6. vite.config.js 설정:
+   - 통합 도메인 하위 IIS 폴더 배포 시 JS/CSS 에셋 경로가 충돌하지 않도록 base: '[위에서 지정한 서비스 베이스 경로]/' (예: '/survey_management/')를 설정해.
+   - ESM 환경 호환을 위해 fileURLToPath(new URL('./src', import.meta.url))로 '@' 별칭을 설정하고, 백엔드 프록시(^/APIs, ^/o -> https://stest.hrc.kr 및 프로젝트 신규 등록 POF 조회용 /api -> https://hpropublic.hrcglobal.com) 설정을 적용해.
+   - Git 원본 소스 패키지 연동 시 훅/Context 분리나 CJS default export 에러가 나지 않도록 아래 설정을 반드시 그대로 포함해:
+     * resolve.dedupe: ['react', 'react-dom', 'react-router-dom', 'react-redux']
+     * optimizeDeps.exclude: ['surveyon-common']
+     * optimizeDeps.include: ['prop-types', 'crypto-js', 'moment', 'html2canvas', 'axios', 'react-cookie', 'redux', 'redux-persist', '@reduxjs/toolkit']
+7. index.html 파비콘, 글로벌 CSS 정리 및 import 순서 엄수 (중요):
+   - node_modules/surveyon-common/assets/images/favicon.svg 파일을 public/favicon.svg로 복사하고, index.html의 <head>에 <link rel="icon" type="image/svg+xml" href="/favicon.svg" /> 와 <title>설문온</title>을 설정해 (`href="data:,"` 같은 빈 아이콘 금지).
+   - Vite 초기 템플릿의 src/index.css, src/App.css에 들어있는 기본 스타일(button padding, 배경색, 임의의 font-family !important 등)은 모두 비워서, surveyon-common/assets/css/surveyon-theme.css 내장 폰트(SpoqaHanSansNeo)와 reset.css, kendo_custom.css가 깨지지 않게 해.
+   - src/main.jsx에서 반드시 '@progress/kendo-theme-default/dist/all.css'를 먼저 import하고, 그 아래에 'surveyon-common/assets/css/surveyon-theme.css'를 import해 (순서가 바뀌면 Kendo 기본 다홍색이 대메뉴 테마 선택색을 덮어씀).
+8. 엔트리포인트(src/main.jsx, src/App.jsx), 1·2차 사이드바 및 표준 화면 구성:
+   - main.jsx에 Redux(store, persistor), Kendo 한글 로케일 및 CLDR 데이터, QueryClientProvider, LoadingProvider, ModalProvider를 문서 표준 그대로 연결해.
+   - App.jsx에 <AppLayout service="[위에서 지정한 서비스 키]"> 를 적용하고, 루트('/'), 서비스 베이스 경로, 그리고 공통 사이드바에서 넘어올 때를 대비한 와일드카드('[서비스 베이스 경로]/*') 진입 시 첫 화면 경로로 <Navigate replace /> 처리해.
+   - <AppLayout>에는 이미 프로젝트 선택/등록 모달(ProjectSelectionModal), 우측 하단 플로팅 AI 챗봇(SurveyonAssistant), 설문온 파비콘 및 타이틀이 기본 내장되어 있으므로 별도로 중복 구현하지 마.
+   - 1차 사이드바(AppSidebar) 및 2차 세부메뉴(SubSidebar)는 node_modules 원본을 수정하지 마. (로컬 임시 1차 메뉴 테스트가 필요할 때만 App.jsx에서 sidebarProps={{ brand, menuGroups }}를 쓰고, 화면 내부 2차 세부메뉴가 필요하면 개별 CSS 작성 없이 <PageContainer subSidebar={<SubSidebar ... />}>를 사용해. 세부메뉴별로도 담당자/IIS가 나뉘는 설문관리 화면은 preset="surveySetting" 등 마스터 프리셋과 activeKey를 사용하고, 단일 화면 전용 세부메뉴는 items 배열을 전달해.)
+   - 같은 프로젝트 내부 이동은 React Router의 navigate()를 쓰고, 메인 홈('/')이나 타 담당자/타 대메뉴 IIS 경로 이동은 로그인 쿠키(TOKEN)와 sessionStorage(선택 프로젝트 정보)가 유지되도록 새 창(window.open)이 아닌 같은 창 이동(window.location.href, 공통 Sidebar/SubSidebar 기본 내장) 규칙을 유지해.
+   - <PageContainer>(경로형 제목은 title="셋팅 > 셋팅 현황" 형식 지원), Kendo React Grid(<Grid>, <GridColumn>, <GridDataCount>, height: '100%' 규격, 일반 HTML <table> 금지), 차트 컴포넌트(<ThemedKendoChart> + useSurveyonChartTheme(), 시리즈 색상 하드코딩 금지), cmn-btn 버튼, 크롤링용 고유 id, CSS 변수(var(--primary-color) 등, Hex 하드코딩 금지) 규칙을 지킨 기본 샘플 화면 1개를 연결해.
+
+[4단계: 빌드 검증 및 규칙 숙지 보고]
+- npm run build 를 실행해서 의존성 누락이나 빌드 에러가 0건인지 직접 확인하고 결과를 알려줘.
+- 세팅 완료 후 앞으로 이 프로젝트에서 코드를 짤 때 AI_CODING_RULES.md 핵심 규칙(loading/modal 의존성 배열 제외, Kendo Grid & ThemedKendoChart, PageContainer & SubSidebar, cmn-btn, CSS 변수, api + resultjson 응답 규격, showErrorAlert(status, msg) 인자 규격 등)을 항상 준수하겠다고 요약 보고해 줘.
 ```
 
 ---
