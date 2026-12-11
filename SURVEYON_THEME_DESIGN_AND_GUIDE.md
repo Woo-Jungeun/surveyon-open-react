@@ -62,7 +62,7 @@ surveyon-common/  (중앙 Bare Git: J:\01. 각 부서 내 자료\15. 솔루션�
 │   └── images/                      # 설문온 공식 파비콘(favicon.svg) 및 공통 에셋
 ├── components/
 │   ├── common/
-│   │   ├── layout/                  # AppLayout, PageContainer, PageHeader, PageFooter, SubSidebar(2차 세부메뉴)
+│   │   ├── layout/                  # AppLayout, PageContainer, PageHeader, PageFooter, SubSidebar, StandaloneLoginGate(로컬 내장 로그인)
 │   │   ├── sidebar/                 # AppSidebar(통합 사이드바), 프로젝트 선택/등록/권한/페이지 모달 내장
 │   │   ├── grid/                    # GridData, ExcelColumnMenu(엑셀 필터), GridDataCount(건수 표시)
 │   │   ├── Modal.jsx                # 전역 알림/확인/오류 팝업 (ModalProvider, modalContext)
@@ -228,7 +228,7 @@ git push jdrive main
 8. 엔트리포인트(src/main.jsx, src/App.jsx), 1·2차 사이드바 및 표준 화면 구성:
    - main.jsx에 Redux(store, persistor), Kendo 한글 로케일 및 CLDR 데이터, QueryClientProvider, LoadingProvider, ModalProvider를 문서 표준 그대로 연결해.
    - App.jsx에 <AppLayout service="[위에서 지정한 서비스 키]"> 를 적용하고, 루트('/'), 서비스 베이스 경로, 그리고 공통 사이드바에서 넘어올 때를 대비한 와일드카드('[서비스 베이스 경로]/*') 진입 시 첫 화면 경로로 <Navigate replace /> 처리해.
-   - <AppLayout>에는 이미 프로젝트 선택/등록 모달(ProjectSelectionModal), 우측 하단 플로팅 AI 챗봇(SurveyonAssistant), 설문온 파비콘 및 타이틀이 기본 내장되어 있으므로 별도로 중복 구현하지 마.
+   - <AppLayout>에는 이미 로컬 단독 개발용 내장 로그인 게이트(StandaloneLoginGate — localhost 미로그인 시 자동 표시, 운영 배포 시 메인 세션 자동 공유), 프로젝트 선택/등록 모달(ProjectSelectionModal), 우측 하단 플로팅 AI 챗봇(SurveyonAssistant), 설문온 파비콘 및 타이틀이 기본 내장되어 있으므로 로그인 화면(/login)이나 모달을 별도로 중복 구현하지 마.
    - 1차 사이드바(AppSidebar) 및 2차 세부메뉴(SubSidebar)는 node_modules 원본을 수정하지 마. (로컬 임시 1차 메뉴 테스트가 필요할 때만 App.jsx에서 sidebarProps={{ brand, menuGroups }}를 쓰고, 화면 내부 2차 세부메뉴가 필요하면 개별 CSS 작성 없이 <PageContainer subSidebar={<SubSidebar ... />}>를 사용해. 세부메뉴별로도 담당자/IIS가 나뉘는 설문관리 화면은 preset="surveySetting" 등 마스터 프리셋과 activeKey를 사용하고, 단일 화면 전용 세부메뉴는 items 배열을 전달해.)
    - 같은 프로젝트 내부 이동은 React Router의 navigate()를 쓰고, 메인 홈('/')이나 타 담당자/타 대메뉴 IIS 경로 이동은 로그인 쿠키(TOKEN)와 sessionStorage(선택 프로젝트 정보)가 유지되도록 새 창(window.open)이 아닌 같은 창 이동(window.location.href, 공통 Sidebar/SubSidebar 기본 내장) 규칙을 유지해.
    - <PageContainer>(경로형 제목은 title="셋팅 > 셋팅 현황" 형식 지원), Kendo React Grid(<Grid>, <GridColumn>, <GridDataCount>, height: '100%' 규격, 일반 HTML <table> 금지), 차트 컴포넌트(<ThemedKendoChart> + useSurveyonChartTheme(), 시리즈 색상 하드코딩 금지), cmn-btn 버튼, 크롤링용 고유 id, CSS 변수(var(--primary-color) 등, Hex 하드코딩 금지) 규칙을 지킨 기본 샘플 화면 1개를 연결해.
@@ -392,6 +392,10 @@ export const CustomSubMenuPage = () => {
 - **왜 동일 도메인 하위 경로인가? (로그인 & 선택 프로젝트 100% 무손실 공유)**
   - 설문온의 인증 쿠키(`TOKEN`, `X-Auth-Token`, `path=/`), `localStorage`(`redux-persist` 사용자 정보), `sessionStorage`(`projectnum`, `merge_pn`, `groupcode` 등 현재 선택한 프로젝트)는 모두 **동일 Origin + 같은 브라우저 탭(창)** 기준으로 즉시 공유됩니다.
   - 따라서 새 창을 띄우지 않고 **같은 창에서 대메뉴·상세메뉴 URL을 이동해도 로그인이 풀리거나 선택한 프로젝트가 초기화되지 않습니다.**
+
+- **로컬 단독 개발(`localhost`) vs 서버 배포 시 로그인·프로젝트 연동 (`StandaloneLoginGate` 기본 내장)**
+  - **내 PC 로컬 개발 (`http://localhost:5173`)**: 단독 프로젝트에는 별도 `/login` 라우트가 없으므로, 미로그인 상태에서 `<AppLayout>`이 **내장 로그인 화면(`StandaloneLoginGate`)**을 자동으로 띄워줍니다. 본인 **설문온 계정(ID/PW)**으로 로그인하면 `vite.config.js` 프록시(`^/APIs -> https://stest.hrc.kr`)를 통해 실제 `TOKEN`·`X-Auth-Token` 발급과 **좌측 상단 조사(프로젝트) 선택 팝업(`ProjectSelectionModal`)**이 즉시 활성화됩니다. *(네트워크 없이 화면 디자인만 확인할 때는 하단 `[로그인 없이 UI 레이아웃만 미리보기]` 버튼을 사용할 수 있습니다.)*
+  - **서버 배포 후 (`https://stest.hrc.kr/...`)**: 메인 포털에서 이미 로그인된 상태이면 내장 로그인 창은 뜨지 않고 즉시 본문 화면이 열리며, 미로그인 상태로 직접 URL에 진입한 경우에만 메인 `/login`으로 자동 이동합니다.
 
 - **표준 연동 방식 두 가지**
   1. **독립 하위 경로 배포 + 공통 사이드바 URL 이동 (기본 표준)**
