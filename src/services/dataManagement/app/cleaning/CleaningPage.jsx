@@ -215,7 +215,7 @@ const CleaningPage = () => {
         };
     }, [quotaPanelOpen, activeTab, distOpen, expandedChipKey, topBanner, updateQuotaPopoverPos]);
 
-    // ④ 「왜」 상세 창 상태
+    // ④ 우측 인라인 상세 사유 패널(2단 뷰 · 처음엔 닫혀 있다가 PID/행 클릭 시 열림) 상태
     const [drawerState, setDrawerState] = useState({
         open: false,
         pid: "",
@@ -224,6 +224,13 @@ const CleaningPage = () => {
         error: "",
     });
     const drawerAbortRef = useRef(null);
+    const pendingNextPidRef = useRef("");
+    const tableBodyScrollRef = useRef(null);
+    const visiblePeopleRef = useRef([]);
+    const listSubTabRef = useRef("check");
+    const distOpenRef = useRef(true);
+    const distAutoCollapsedRef = useRef(false);
+    distOpenRef.current = distOpen;
 
     // ⑤ 제외 / 유지 결정 및 쿼터 확인 모달 상태
     const [isDeciding, setIsDeciding] = useState(false);
@@ -374,12 +381,14 @@ const CleaningPage = () => {
         setExpandedChipKey(null);
         setHoveredChipKey(null);
         setDistOpen(true);
+        distAutoCollapsedRef.current = false;
         setListSubTab("check");
         setPidSearch("");
         setQuotaPanelOpen(false);
         setQuotaFilterKey("");
         setSelectedPids([]);
         setBulkCode("");
+        pendingNextPidRef.current = "";
         setDrawerState({ open: false, pid: "", loading: false, data: null, error: "" });
         // 설문 변경 시 이전 설문의 펼친 짝 · 요약 1장 문서 · 기록 상태 초기화
         setPairsState({
@@ -601,6 +610,20 @@ const CleaningPage = () => {
                 setRunDataPn(currentPn);
                 setSelectedPids([]);
 
+                // 사용자가 상단 [검사] 버튼을 직접 눌러 새로 검사한 경우 처음에는 전체 폭 표(패널 닫힘)로 시작
+                if (!skipPreStatus) {
+                    drawerAbortRef.current?.abort?.();
+                    pendingNextPidRef.current = "";
+                    distAutoCollapsedRef.current = false;
+                    setDrawerState({
+                        open: false,
+                        pid: "",
+                        loading: false,
+                        data: null,
+                        error: "",
+                    });
+                }
+
                 if (!preserveBanner) {
                     setTopBanner(null);
                 }
@@ -692,31 +715,66 @@ const CleaningPage = () => {
         }
     };
 
-    // ─── ④ PID 클릭 → 「왜」 창 열기 ─────────────────────────────
+    // ─── ④ PID 클릭 / 행 선택 → 우측 상세 사유 패널 열기 및 로드 ───
+    const closeDetailDrawer = useCallback(() => {
+        drawerAbortRef.current?.abort?.();
+        pendingNextPidRef.current = "";
+        setDrawerState({
+            open: false,
+            pid: "",
+            loading: false,
+            data: null,
+            error: "",
+        });
+        if (distAutoCollapsedRef.current) {
+            distAutoCollapsedRef.current = false;
+            setDistOpen(true);
+        }
+    }, []);
+
     const openDetailDrawer = useCallback(
-        async (pid) => {
+        async (pid, { force = false } = {}) => {
             if (!pid || !currentPn || !userId) return;
+            const pidStr = String(pid);
+
+            // 우측 상세 패널이 처음 열리는 시점에 상단 「항목별 · 점수 분포」가 펼쳐져 있으면 자동으로 접어 세로 공간 확보
+            if (!drawerState.open && distOpenRef.current) {
+                distAutoCollapsedRef.current = true;
+                setDistOpen(false);
+            }
+
+            if (
+                !force &&
+                drawerState.open &&
+                drawerState.pid === pidStr &&
+                drawerState.data &&
+                !drawerState.loading &&
+                !drawerState.error
+            ) {
+                return;
+            }
+
             drawerAbortRef.current?.abort?.();
             const ac = new AbortController();
             drawerAbortRef.current = ac;
 
             setDrawerState({
                 open: true,
-                pid: String(pid),
+                pid: pidStr,
                 loading: true,
                 data: null,
                 error: "",
             });
 
             const res = await postCleaningDetail(
-                { pn: currentPn, user: userId, pid: String(pid) },
+                { pn: currentPn, user: userId, pid: pidStr },
                 ac.signal
             );
             if (res.canceled) return;
             if (!res.ok) {
                 setDrawerState({
                     open: true,
-                    pid: String(pid),
+                    pid: pidStr,
                     loading: false,
                     data: null,
                     error: res.errorcontent || res.message,
@@ -725,19 +783,79 @@ const CleaningPage = () => {
             }
             setDrawerState({
                 open: true,
-                pid: String(pid),
+                pid: pidStr,
                 loading: false,
                 data: res.resultjson || null,
                 error: "",
             });
         },
-        [currentPn, userId]
+        [
+            currentPn,
+            userId,
+            drawerState.open,
+            drawerState.pid,
+            drawerState.data,
+            drawerState.loading,
+            drawerState.error,
+        ]
     );
 
     // ─── ⑤ 제외 / 유지 실행 (/cleaning/decide) ───────────────────
     const commitDecision = useCallback(
         async ({ pids, decision, code = "" }) => {
             if (!pids?.length || !currentPn || !userId) return;
+
+            const decidedStrList = pids.map(String);
+            const decidedSet = new Set(decidedStrList);
+            const activePid = drawerState.open
+                ? String(drawerState.pid || "")
+                : "";
+
+            // 우측 상세 패널이 열려 있고 현재 보고 있던 PID를 결정하는 경우 다음 응답자 후보 미리 계산
+            if (activePid && decidedSet.has(activePid)) {
+                const curList = visiblePeopleRef.current || [];
+                const subTab = listSubTabRef.current;
+                const curIdx = curList.findIndex(
+                    (p) => String(p.pid) === activePid
+                );
+                if (curIdx >= 0) {
+                    if (subTab === "check" || subTab === "exclude") {
+                        const after = curList
+                            .slice(curIdx + 1)
+                            .find((p) => !decidedSet.has(String(p.pid)));
+                        const before = [...curList.slice(0, curIdx)]
+                            .reverse()
+                            .find((p) => !decidedSet.has(String(p.pid)));
+                        const nextTarget = after || before;
+                        pendingNextPidRef.current = nextTarget
+                            ? String(nextTarget.pid)
+                            : "";
+                    } else if (subTab === "all") {
+                        const afterUndecided = curList
+                            .slice(curIdx + 1)
+                            .find(
+                                (p) =>
+                                    !p.decision &&
+                                    !decidedSet.has(String(p.pid))
+                            );
+                        const beforeUndecided = [...curList.slice(0, curIdx)]
+                            .reverse()
+                            .find(
+                                (p) =>
+                                    !p.decision &&
+                                    !decidedSet.has(String(p.pid))
+                            );
+                        const nextUndecided =
+                            afterUndecided || beforeUndecided;
+                        pendingNextPidRef.current = nextUndecided
+                            ? String(nextUndecided.pid)
+                            : "";
+                    } else {
+                        pendingNextPidRef.current = "";
+                    }
+                }
+            }
+
             setIsDeciding(true);
             try {
                 const items = pids.map((pid) => {
@@ -758,6 +876,7 @@ const CleaningPage = () => {
                 });
 
                 if (!res.ok) {
+                    pendingNextPidRef.current = "";
                     modal.showErrorAlert("알림", res.errorcontent || res.message);
                     return;
                 }
@@ -777,13 +896,14 @@ const CleaningPage = () => {
                 // 성공하면 [검사] 를 다시 불러 목록 · 숫자를 새로 그림 (상단 방금 결정 메시지는 유지)
                 await executeCleaningRun({ skipPreStatus: true, preserveBanner: true });
 
-                // 「왜」 창이 열려 있고 방금 정한 PID 가 포함되어 있으면 상세 창도 최신화
+                // 다음 이동 후보가 없고(전부/확인 완료 탭 등) 우측 패널이 그대로 열려 있으면 상세 패널만 최신화
                 if (
+                    !pendingNextPidRef.current &&
                     drawerState.open &&
-                    drawerState.pid &&
-                    pids.map(String).includes(String(drawerState.pid))
+                    activePid &&
+                    decidedSet.has(activePid)
                 ) {
-                    openDetailDrawer(drawerState.pid);
+                    openDetailDrawer(activePid, { force: true });
                 }
             } finally {
                 setIsDeciding(false);
@@ -1399,6 +1519,153 @@ const CleaningPage = () => {
         return base;
     }, [listSubTab, listGroups, quotaFilterKey, runData?.quota, pidSearch]);
 
+    visiblePeopleRef.current = visiblePeople;
+    listSubTabRef.current = listSubTab;
+
+    // 2단 마스터-디테일 분할 뷰 파생 상태 (처음에는 닫혀 있고 PID/행 클릭 시에만 열림)
+    const isSplitOpen = hasCurrentRun && drawerState.open;
+    const showDecisionCol =
+        !isSplitOpen || listSubTab === "done" || listSubTab === "all";
+    const showQuickCol = !isSplitOpen;
+    const tableColCount =
+        4 +
+        (hasQuotaCells ? 1 : 0) +
+        (showDecisionCol ? 1 : 0) +
+        (showQuickCol ? 1 : 0);
+
+    const activeDetailIndex = useMemo(() => {
+        if (!drawerState.pid) return -1;
+        return visiblePeople.findIndex(
+            (p) => String(p.pid) === String(drawerState.pid)
+        );
+    }, [visiblePeople, drawerState.pid]);
+
+    const handlePrevDetailPid = useCallback(() => {
+        if (visiblePeople.length === 0) return;
+        if (activeDetailIndex > 0) {
+            openDetailDrawer(String(visiblePeople[activeDetailIndex - 1].pid));
+        }
+    }, [visiblePeople, activeDetailIndex, openDetailDrawer]);
+
+    const handleNextDetailPid = useCallback(() => {
+        if (visiblePeople.length === 0) return;
+        if (activeDetailIndex === -1) {
+            openDetailDrawer(String(visiblePeople[0].pid));
+        } else if (activeDetailIndex < visiblePeople.length - 1) {
+            openDetailDrawer(String(visiblePeople[activeDetailIndex + 1].pid));
+        }
+    }, [visiblePeople, activeDetailIndex, openDetailDrawer]);
+
+    // 목록 탭 전환 · 검사 완료 · 제외/유지 후 다음 PID 자동 선택
+    useEffect(() => {
+        if (!isSplitOpen) return;
+
+        if (visiblePeople.length === 0) {
+            pendingNextPidRef.current = "";
+            if (drawerState.pid || drawerState.data || drawerState.loading) {
+                drawerAbortRef.current?.abort?.();
+                setDrawerState({
+                    open: true,
+                    pid: "",
+                    loading: false,
+                    data: null,
+                    error: "",
+                });
+            }
+            return;
+        }
+
+        const pendingPid = pendingNextPidRef.current;
+        if (pendingPid) {
+            pendingNextPidRef.current = "";
+            if (visiblePeople.some((p) => String(p.pid) === String(pendingPid))) {
+                openDetailDrawer(pendingPid, { force: true });
+                return;
+            }
+        }
+
+        const currentExists =
+            drawerState.pid &&
+            visiblePeople.some(
+                (p) => String(p.pid) === String(drawerState.pid)
+            );
+
+        if (!currentExists) {
+            openDetailDrawer(String(visiblePeople[0].pid), { force: true });
+        }
+    }, [isSplitOpen, visiblePeople, drawerState.pid]);
+
+    // 우측 상세 패널에서 이전/다음 이동 시 좌측 목록 활성 행 자동 스크롤
+    useEffect(() => {
+        if (!isSplitOpen || !drawerState.pid || !tableBodyScrollRef.current) {
+            return;
+        }
+        const safePid = String(drawerState.pid).replace(/"/g, '\\"');
+        const rowEl = tableBodyScrollRef.current.querySelector(
+            `tr[data-pid-row="${safePid}"]`
+        );
+        rowEl?.scrollIntoView?.({ block: "nearest" });
+    }, [isSplitOpen, drawerState.pid]);
+
+    // 키보드 ↑ / ↓ 방향키로 응답자(PID) 빠른 이동 · ESC로 우측 패널 닫기
+    useEffect(() => {
+        if (
+            activeTab !== "result" ||
+            !isSplitOpen ||
+            isRunning ||
+            isDeciding ||
+            quotaModalState.open ||
+            quotaPanelOpen
+        ) {
+            return undefined;
+        }
+
+        const onKeyDown = (e) => {
+            if (e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey) {
+                return;
+            }
+            const target = e.target;
+            if (
+                target &&
+                typeof target.closest === "function" &&
+                target.closest(
+                    'input, textarea, select, [contenteditable="true"], .k-dropdownlist, .k-picker, .k-animation-container, .cl-modal-backdrop, .modal-overlay, [role="dialog"]'
+                )
+            ) {
+                return;
+            }
+            if (e.key === "Escape") {
+                e.preventDefault();
+                closeDetailDrawer();
+                return;
+            }
+            if (visiblePeople.length === 0) {
+                return;
+            }
+            if (e.key === "ArrowDown") {
+                e.preventDefault();
+                handleNextDetailPid();
+            } else if (e.key === "ArrowUp") {
+                e.preventDefault();
+                handlePrevDetailPid();
+            }
+        };
+
+        window.addEventListener("keydown", onKeyDown);
+        return () => window.removeEventListener("keydown", onKeyDown);
+    }, [
+        activeTab,
+        isSplitOpen,
+        isRunning,
+        isDeciding,
+        quotaModalState.open,
+        quotaPanelOpen,
+        visiblePeople.length,
+        handleNextDetailPid,
+        handlePrevDetailPid,
+        closeDetailDrawer,
+    ]);
+
     const selectedPidSet = useMemo(
         () => new Set(selectedPids.map(String)),
         [selectedPids]
@@ -1996,7 +2263,10 @@ const CleaningPage = () => {
                                                         <button
                                                             type="button"
                                                             className={`cl-dist-toggle-pill ${distOpen ? "is-open" : ""}`}
-                                                            onClick={() => setDistOpen((v) => !v)}
+                                                            onClick={() => {
+                                                                distAutoCollapsedRef.current = false;
+                                                                setDistOpen((v) => !v);
+                                                            }}
                                                         >
                                                             <BarChart3 size={14} className="cl-dist-toggle-icon" />
                                                             <span>항목별 · 점수 분포</span>
@@ -2428,20 +2698,76 @@ const CleaningPage = () => {
                                             <div className="cl-list-flat">
                                                 <div className="cl-sub-toolbar">
                                                     <div className="cl-sub-toolbar-left">
-                                                        {quotaFilterKey && (
-                                                            <button
-                                                                type="button"
-                                                                className="cl-quota-filter-chip"
-                                                                onClick={() => setQuotaFilterKey("")}
-                                                            >
-                                                                <span>
-                                                                    쿼터 칸:{" "}
-                                                                    {quotaInfo.map.get(quotaFilterKey)
-                                                                        ?.label || quotaFilterKey}
-                                                                </span>
-                                                                <X size={13} />
-                                                            </button>
-                                                        )}
+                                                        {quotaFilterKey &&
+                                                            (() => {
+                                                                const activeQuotaCell =
+                                                                    quotaInfo.map.get(
+                                                                        quotaFilterKey
+                                                                    );
+                                                                const isShortQuota =
+                                                                    activeQuotaCell &&
+                                                                    activeQuotaCell.complete <
+                                                                        activeQuotaCell.target;
+                                                                return (
+                                                                    <button
+                                                                        type="button"
+                                                                        className="cl-quota-filter-chip"
+                                                                        onClick={() =>
+                                                                            setQuotaFilterKey(
+                                                                                ""
+                                                                            )
+                                                                        }
+                                                                        title="클릭하여 쿼터 필터 해제"
+                                                                    >
+                                                                        <LayoutGrid
+                                                                            size={13}
+                                                                            className="cl-qfilter-icon"
+                                                                        />
+                                                                        <span className="cl-qfilter-label">
+                                                                            쿼터
+                                                                        </span>
+                                                                        <span
+                                                                            className="cl-qfilter-sep"
+                                                                            aria-hidden="true"
+                                                                        />
+                                                                        <strong className="cl-qfilter-val">
+                                                                            {activeQuotaCell?.label ||
+                                                                                quotaFilterKey}
+                                                                        </strong>
+                                                                        {activeQuotaCell && (
+                                                                            <span
+                                                                                className={`cl-qfilter-nums ${
+                                                                                    isShortQuota
+                                                                                        ? "is-short"
+                                                                                        : ""
+                                                                                }`}
+                                                                                title={`완료 ${activeQuotaCell.complete} · 목표 ${activeQuotaCell.target}`}
+                                                                            >
+                                                                                {
+                                                                                    activeQuotaCell.complete
+                                                                                }
+                                                                                /
+                                                                                {
+                                                                                    activeQuotaCell.target
+                                                                                }
+                                                                            </span>
+                                                                        )}
+                                                                        <span
+                                                                            className="cl-qfilter-close"
+                                                                            aria-hidden="true"
+                                                                        >
+                                                                            <X
+                                                                                size={
+                                                                                    12.5
+                                                                                }
+                                                                                strokeWidth={
+                                                                                    2.3
+                                                                                }
+                                                                            />
+                                                                        </span>
+                                                                    </button>
+                                                                );
+                                                            })()}
                                                     </div>
 
                                                     <div className="cl-sub-toolbar-right">
@@ -2635,101 +2961,125 @@ const CleaningPage = () => {
                                                     </div>
                                                 </div>
 
-                                                {/* 응답자 목록 표 (헤더 고정 + 헤더 아래부터 스크롤 시작 · 욕 글은 절대 표시하지 않음) */}
-                                                <div className="cl-table-wrap">
-                                                    <div className="cl-table-inner">
-                                                        <div className="cl-table-head-box">
-                                                            <table className="cl-people-table is-head">
-                                                                <colgroup>
-                                                                    <col className="cl-col-chk" />
-                                                                    <col className="cl-col-pid" />
-                                                                    <col className="cl-col-verdict" />
-                                                                    {hasQuotaCells && (
-                                                                        <col className="cl-col-quota" />
-                                                                    )}
-                                                                    <col className="cl-col-ded" />
-                                                                    <col className="cl-col-decision" />
-                                                                    <col className="cl-col-quick" />
-                                                                </colgroup>
-                                                                <thead>
-                                                                    <tr>
-                                                                        <th className="cl-col-chk">
-                                                                            <button
-                                                                                type="button"
-                                                                                role="checkbox"
-                                                                                aria-checked={
-                                                                                    allVisibleSelected
-                                                                                }
-                                                                                className={`cl-checkbox ${allVisibleSelected
-                                                                                    ? "is-checked"
-                                                                                    : ""
-                                                                                    }`}
-                                                                                onClick={
-                                                                                    toggleSelectAllVisible
-                                                                                }
-                                                                                disabled={
-                                                                                    visiblePeople.length ===
-                                                                                    0
-                                                                                }
-                                                                                aria-label="전체 선택"
-                                                                            >
-                                                                                {allVisibleSelected && (
-                                                                                    <Check
-                                                                                        size={12}
-                                                                                        strokeWidth={3}
-                                                                                    />
+                                                {/* 좌우 2단 분할 작업 영역 (좌: 응답자 목록 표 · 우: 선택 PID 상세 감점 사유 및 제외/유지) */}
+                                                <div
+                                                    className={`cl-split-workspace ${
+                                                        isSplitOpen
+                                                            ? "is-split"
+                                                            : "is-full"
+                                                    }`}
+                                                >
+                                                    <div className="cl-split-left">
+                                                        {/* 응답자 목록 표 (헤더 고정 + 헤더 아래부터 스크롤 시작 · 욕 글은 절대 표시하지 않음) */}
+                                                        <div className="cl-table-wrap">
+                                                            <div className="cl-table-inner">
+                                                                <div className="cl-table-head-box">
+                                                                    <table className="cl-people-table is-head">
+                                                                        <colgroup>
+                                                                            <col className="cl-col-chk" />
+                                                                            <col className="cl-col-pid" />
+                                                                            <col className="cl-col-verdict" />
+                                                                            {hasQuotaCells && (
+                                                                                <col className="cl-col-quota" />
+                                                                            )}
+                                                                            <col className="cl-col-ded" />
+                                                                            {showDecisionCol && (
+                                                                                <col className="cl-col-decision" />
+                                                                            )}
+                                                                            {showQuickCol && (
+                                                                                <col className="cl-col-quick" />
+                                                                            )}
+                                                                        </colgroup>
+                                                                        <thead>
+                                                                            <tr>
+                                                                                <th className="cl-col-chk">
+                                                                                    <button
+                                                                                        type="button"
+                                                                                        role="checkbox"
+                                                                                        aria-checked={
+                                                                                            allVisibleSelected
+                                                                                        }
+                                                                                        className={`cl-checkbox ${allVisibleSelected
+                                                                                            ? "is-checked"
+                                                                                            : ""
+                                                                                            }`}
+                                                                                        onClick={
+                                                                                            toggleSelectAllVisible
+                                                                                        }
+                                                                                        disabled={
+                                                                                            visiblePeople.length ===
+                                                                                            0
+                                                                                        }
+                                                                                        aria-label="전체 선택"
+                                                                                    >
+                                                                                        {allVisibleSelected && (
+                                                                                            <Check
+                                                                                                size={12}
+                                                                                                strokeWidth={3}
+                                                                                            />
+                                                                                        )}
+                                                                                    </button>
+                                                                                </th>
+                                                                                <th className="cl-col-pid">PID</th>
+                                                                                <th className="cl-col-verdict">
+                                                                                    판정 · 점수
+                                                                                </th>
+                                                                                {hasQuotaCells && (
+                                                                                    <th className="cl-col-quota">
+                                                                                        소속 쿼터
+                                                                                    </th>
                                                                                 )}
-                                                                            </button>
-                                                                        </th>
-                                                                        <th className="cl-col-pid">PID</th>
-                                                                        <th className="cl-col-verdict">
-                                                                            판정 · 점수
-                                                                        </th>
-                                                                        {hasQuotaCells && (
-                                                                            <th className="cl-col-quota">
-                                                                                소속 쿼터
-                                                                            </th>
-                                                                        )}
-                                                                        <th className="cl-col-ded">
-                                                                            감점 항목
-                                                                        </th>
-                                                                        <th className="cl-col-decision">
-                                                                            확인 결과
-                                                                        </th>
-                                                                        <th className="cl-col-quick">
-                                                                            빠른 결정
-                                                                        </th>
-                                                                    </tr>
-                                                                </thead>
-                                                            </table>
-                                                        </div>
+                                                                                <th className="cl-col-ded">
+                                                                                    감점 항목
+                                                                                </th>
+                                                                                {showDecisionCol && (
+                                                                                    <th className="cl-col-decision">
+                                                                                        확인 결과
+                                                                                    </th>
+                                                                                )}
+                                                                                {showQuickCol && (
+                                                                                    <th className="cl-col-quick">
+                                                                                        빠른 결정
+                                                                                    </th>
+                                                                                )}
+                                                                            </tr>
+                                                                        </thead>
+                                                                    </table>
+                                                                </div>
 
-                                                        <div className="cl-table-body-scroll">
-                                                            <table className="cl-people-table is-body">
-                                                                <colgroup>
-                                                                    <col className="cl-col-chk" />
-                                                                    <col className="cl-col-pid" />
-                                                                    <col className="cl-col-verdict" />
-                                                                    {hasQuotaCells && (
-                                                                        <col className="cl-col-quota" />
-                                                                    )}
-                                                                    <col className="cl-col-ded" />
-                                                                    <col className="cl-col-decision" />
-                                                                    <col className="cl-col-quick" />
-                                                                </colgroup>
-                                                                <tbody>
-                                                                    {visiblePeople.length === 0 ? (
-                                                                        <tr>
-                                                                            <td
-                                                                                colSpan={
-                                                                                    hasQuotaCells ? 7 : 6
-                                                                                }
-                                                                                className="cl-table-empty"
-                                                                            >
-                                                                                해당 조건에 맞는 응답자가 없습니다.
-                                                                            </td>
-                                                                        </tr>
-                                                                    ) : (
+                                                                <div
+                                                                    ref={tableBodyScrollRef}
+                                                                    className="cl-table-body-scroll"
+                                                                >
+                                                                    <table className="cl-people-table is-body">
+                                                                        <colgroup>
+                                                                            <col className="cl-col-chk" />
+                                                                            <col className="cl-col-pid" />
+                                                                            <col className="cl-col-verdict" />
+                                                                            {hasQuotaCells && (
+                                                                                <col className="cl-col-quota" />
+                                                                            )}
+                                                                            <col className="cl-col-ded" />
+                                                                            {showDecisionCol && (
+                                                                                <col className="cl-col-decision" />
+                                                                            )}
+                                                                            {showQuickCol && (
+                                                                                <col className="cl-col-quick" />
+                                                                            )}
+                                                                        </colgroup>
+                                                                        <tbody>
+                                                                            {visiblePeople.length === 0 ? (
+                                                                                <tr>
+                                                                                    <td
+                                                                                        colSpan={
+                                                                                            tableColCount
+                                                                                        }
+                                                                                        className="cl-table-empty"
+                                                                                    >
+                                                                                        해당 조건에 맞는 응답자가 없습니다.
+                                                                                    </td>
+                                                                                </tr>
+                                                                            ) : (
                                                                         visiblePeople.map((p) => {
                                                                             const pidStr = String(p.pid);
                                                                             const isChecked =
@@ -2781,14 +3131,44 @@ const CleaningPage = () => {
                                                                                     } · 글은 PID 를 누르면 보입니다(점수에는 넣지 않음)`
                                                                                     : undefined;
 
+                                                                            const isActiveDetail =
+                                                                                isSplitOpen &&
+                                                                                String(
+                                                                                    drawerState.pid
+                                                                                ) === pidStr;
+                                                                            const rowClassName = [
+                                                                                "cl-person-row",
+                                                                                isChecked
+                                                                                    ? "is-row-selected"
+                                                                                    : "",
+                                                                                isActiveDetail
+                                                                                    ? "is-active-detail"
+                                                                                    : "",
+                                                                            ]
+                                                                                .filter(Boolean)
+                                                                                .join(" ");
+
                                                                             return (
                                                                                 <tr
                                                                                     key={pidStr}
-                                                                                    className={
-                                                                                        isChecked
-                                                                                            ? "is-row-selected"
-                                                                                            : ""
-                                                                                    }
+                                                                                    data-pid-row={pidStr}
+                                                                                    className={rowClassName}
+                                                                                    onClick={(e) => {
+                                                                                        if (
+                                                                                            e.target &&
+                                                                                            typeof e.target
+                                                                                                .closest ===
+                                                                                                "function" &&
+                                                                                            e.target.closest(
+                                                                                                "button, input, a, .cl-checkbox, .cl-quota-cell-chip, .cl-row-qbtn"
+                                                                                            )
+                                                                                        ) {
+                                                                                            return;
+                                                                                        }
+                                                                                        openDetailDrawer(
+                                                                                            pidStr
+                                                                                        );
+                                                                                    }}
                                                                                 >
                                                                                     <td className="cl-col-chk">
                                                                                         <button
@@ -2824,13 +3204,17 @@ const CleaningPage = () => {
                                                                                     <td className="cl-col-pid">
                                                                                         <button
                                                                                             type="button"
-                                                                                            className="cl-pid-link"
+                                                                                            className={`cl-pid-link ${
+                                                                                                isActiveDetail
+                                                                                                    ? "is-active"
+                                                                                                    : ""
+                                                                                            }`}
                                                                                             onClick={() =>
                                                                                                 openDetailDrawer(
                                                                                                     pidStr
                                                                                                 )
                                                                                             }
-                                                                                            title="클릭하여 상세 감점 사유 열기"
+                                                                                            title="클릭하여 우측 상세 감점 사유 보기"
                                                                                         >
                                                                                             <span>{pidStr}</span>
                                                                                             <ChevronRight size={13} className="cl-pid-arrow" />
@@ -2884,7 +3268,7 @@ const CleaningPage = () => {
                                                                                                 0 ? (
                                                                                                 personQuotaWarn ? (
                                                                                                     <span
-                                                                                                        className="cl-quota-warn-text"
+                                                                                                        className="cl-quota-warn-pill"
                                                                                                         title={personQuotaWarn}
                                                                                                     >
                                                                                                         {personQuotaWarn}
@@ -2907,11 +3291,19 @@ const CleaningPage = () => {
                                                                                                                 p.decision ===
                                                                                                                     "exclude"
                                                                                                                     ? "gray"
-                                                                                                                    : cell.complete -
-                                                                                                                        1 <
-                                                                                                                        cell.target
+                                                                                                                    : personQuotaWarn ||
+                                                                                                                        cell.complete -
+                                                                                                                            1 <
+                                                                                                                            cell.target
                                                                                                                         ? "orange"
                                                                                                                         : "green";
+                                                                                                            const chipTooltip = [
+                                                                                                                `${cell.label} (완료 ${cell.complete} · 목표 ${cell.target})`,
+                                                                                                                personQuotaWarn || null,
+                                                                                                                "누르면 이 쿼터 칸 응답자만 봅니다",
+                                                                                                            ]
+                                                                                                                .filter(Boolean)
+                                                                                                                .join("\n");
                                                                                                             return (
                                                                                                                 <button
                                                                                                                     key={
@@ -2934,11 +3326,7 @@ const CleaningPage = () => {
                                                                                                                             );
                                                                                                                         }
                                                                                                                     }}
-                                                                                                                    title={
-                                                                                                                        personQuotaWarn
-                                                                                                                            ? `${personQuotaWarn} · 누르면 이 쿼터 칸 응답자만 봅니다`
-                                                                                                                            : "누르면 이 쿼터 칸 응답자만 봅니다"
-                                                                                                                    }
+                                                                                                                    title={chipTooltip}
                                                                                                                 >
                                                                                                                     <span className="cl-qchip-title">
                                                                                                                         {
@@ -2946,11 +3334,10 @@ const CleaningPage = () => {
                                                                                                                         }
                                                                                                                     </span>
                                                                                                                     <span className="cl-qchip-nums">
-                                                                                                                        완료{" "}
                                                                                                                         {
                                                                                                                             cell.complete
-                                                                                                                        }{" "}
-                                                                                                                        · 목표{" "}
+                                                                                                                        }
+                                                                                                                        /
                                                                                                                         {
                                                                                                                             cell.target
                                                                                                                         }
@@ -2958,14 +3345,6 @@ const CleaningPage = () => {
                                                                                                                 </button>
                                                                                                             );
                                                                                                         }
-                                                                                                    )}
-                                                                                                    {personQuotaWarn && (
-                                                                                                        <span
-                                                                                                            className="cl-quota-warn-text"
-                                                                                                            title={personQuotaWarn}
-                                                                                                        >
-                                                                                                            {personQuotaWarn}
-                                                                                                        </span>
                                                                                                     )}
                                                                                                 </div>
                                                                                             )}
@@ -3001,82 +3380,88 @@ const CleaningPage = () => {
                                                                                         )}
                                                                                     </td>
 
-                                                                                    <td className="cl-col-decision">
-                                                                                        <div className="cl-decision-cell">
-                                                                                            <div className="cl-decision-main">
-                                                                                                <span
-                                                                                                    className={`cl-decision-pill ${p.decision ===
-                                                                                                        "exclude"
-                                                                                                        ? "is-exclude"
-                                                                                                        : p.decision ===
-                                                                                                            "keep"
-                                                                                                            ? "is-keep"
-                                                                                                            : "is-pending"
-                                                                                                        }`}
-                                                                                                >
-                                                                                                    {getDecisionDisplayName(
-                                                                                                        p.decision,
-                                                                                                        p.decisionName
-                                                                                                    )}
-                                                                                                </span>
-                                                                                                {p.decision ===
-                                                                                                    "exclude" &&
-                                                                                                    (p.stateCodeName ||
-                                                                                                        p.code) && (
-                                                                                                        <span className="cl-decision-code-meta">
-                                                                                                            {p.stateCodeName ||
-                                                                                                                p.code}
-                                                                                                        </span>
+                                                                                    {showDecisionCol && (
+                                                                                        <td className="cl-col-decision">
+                                                                                            <div className="cl-decision-cell">
+                                                                                                <div className="cl-decision-main">
+                                                                                                    <span
+                                                                                                        className={`cl-decision-pill ${p.decision ===
+                                                                                                            "exclude"
+                                                                                                            ? "is-exclude"
+                                                                                                            : p.decision ===
+                                                                                                                "keep"
+                                                                                                                ? "is-keep"
+                                                                                                                : "is-pending"
+                                                                                                            }`}
+                                                                                                    >
+                                                                                                        {getDecisionDisplayName(
+                                                                                                            p.decision,
+                                                                                                            p.decisionName
+                                                                                                        )}
+                                                                                                    </span>
+                                                                                                    {!isSplitOpen &&
+                                                                                                        p.decision ===
+                                                                                                            "exclude" &&
+                                                                                                        (p.stateCodeName ||
+                                                                                                            p.code) && (
+                                                                                                            <span className="cl-decision-code-meta">
+                                                                                                                {p.stateCodeName ||
+                                                                                                                    p.code}
+                                                                                                            </span>
+                                                                                                        )}
+                                                                                                </div>
+                                                                                                {!isSplitOpen &&
+                                                                                                    p.notCaughtNow && (
+                                                                                                        <div className="cl-not-caught-sub">
+                                                                                                            지금 기준으로는 걸리지 않는 사람입니다
+                                                                                                        </div>
                                                                                                     )}
                                                                                             </div>
-                                                                                            {p.notCaughtNow && (
-                                                                                                <div className="cl-not-caught-sub">
-                                                                                                    지금 기준으로는 걸리지 않는 사람입니다
-                                                                                                </div>
-                                                                                            )}
-                                                                                        </div>
-                                                                                    </td>
+                                                                                        </td>
+                                                                                    )}
 
-                                                                                    <td className="cl-col-quick">
-                                                                                        <div className="cl-row-quick-btns">
-                                                                                            <button
-                                                                                                type="button"
-                                                                                                className={`cl-row-qbtn is-exclude ${p.decision === "exclude" ? "is-current" : ""
-                                                                                                    }`}
-                                                                                                disabled={isDeciding}
-                                                                                                onClick={() =>
-                                                                                                    requestDecision({
-                                                                                                        pids: [pidStr],
-                                                                                                        decision: "exclude",
-                                                                                                        code: "",
-                                                                                                    })
-                                                                                                }
-                                                                                            >
-                                                                                                {p.decision === "exclude" && (
-                                                                                                    <Check size={11} strokeWidth={2.8} />
-                                                                                                )}
-                                                                                                <span>제외</span>
-                                                                                            </button>
-                                                                                            <button
-                                                                                                type="button"
-                                                                                                className={`cl-row-qbtn is-keep ${p.decision === "keep" ? "is-current" : ""
-                                                                                                    }`}
-                                                                                                disabled={isDeciding}
-                                                                                                onClick={() =>
-                                                                                                    requestDecision({
-                                                                                                        pids: [pidStr],
-                                                                                                        decision: "keep",
-                                                                                                        code: "",
-                                                                                                    })
-                                                                                                }
-                                                                                            >
-                                                                                                {p.decision === "keep" && (
-                                                                                                    <Check size={11} strokeWidth={2.8} />
-                                                                                                )}
-                                                                                                <span>유지</span>
-                                                                                            </button>
-                                                                                        </div>
-                                                                                    </td>
+                                                                                    {showQuickCol && (
+                                                                                        <td className="cl-col-quick">
+                                                                                            <div className="cl-row-quick-btns">
+                                                                                                <button
+                                                                                                    type="button"
+                                                                                                    className={`cl-row-qbtn is-exclude ${p.decision === "exclude" ? "is-current" : ""
+                                                                                                        }`}
+                                                                                                    disabled={isDeciding}
+                                                                                                    onClick={() =>
+                                                                                                        requestDecision({
+                                                                                                            pids: [pidStr],
+                                                                                                            decision: "exclude",
+                                                                                                            code: "",
+                                                                                                        })
+                                                                                                    }
+                                                                                                >
+                                                                                                    {p.decision === "exclude" && (
+                                                                                                        <Check size={11} strokeWidth={2.8} />
+                                                                                                    )}
+                                                                                                    <span>제외</span>
+                                                                                                </button>
+                                                                                                <button
+                                                                                                    type="button"
+                                                                                                    className={`cl-row-qbtn is-keep ${p.decision === "keep" ? "is-current" : ""
+                                                                                                        }`}
+                                                                                                    disabled={isDeciding}
+                                                                                                    onClick={() =>
+                                                                                                        requestDecision({
+                                                                                                            pids: [pidStr],
+                                                                                                            decision: "keep",
+                                                                                                            code: "",
+                                                                                                        })
+                                                                                                    }
+                                                                                                >
+                                                                                                    {p.decision === "keep" && (
+                                                                                                        <Check size={11} strokeWidth={2.8} />
+                                                                                                    )}
+                                                                                                    <span>유지</span>
+                                                                                                </button>
+                                                                                            </div>
+                                                                                        </td>
+                                                                                    )}
                                                                                 </tr>
                                                                             );
                                                                         })
@@ -3188,6 +3573,39 @@ const CleaningPage = () => {
                                                         </div>
                                                     </div>
                                                 )}
+                                                    </div>
+
+                                                    {/* 우측 인라인 상세 사유 · 판정 패널 (창 분리/딤 오버레이 없이 나란히 표시) */}
+                                                    {isSplitOpen && (
+                                                        <CleaningDetailDrawer
+                                                            isOpen={isSplitOpen}
+                                                            pid={drawerState.pid}
+                                                            detailData={drawerState.data}
+                                                            isLoading={drawerState.loading}
+                                                            errorText={drawerState.error}
+                                                            stateCodes={stateCodes}
+                                                            excludeBelow={runExcludeBelow}
+                                                            checkBelow={runCheckBelow}
+                                                            isDeciding={isDeciding}
+                                                            currentIndex={activeDetailIndex}
+                                                            totalCount={visiblePeople.length}
+                                                            onPrev={handlePrevDetailPid}
+                                                            onNext={handleNextDetailPid}
+                                                            onClose={closeDetailDrawer}
+                                                            onDecide={({
+                                                                pids,
+                                                                decision,
+                                                                code,
+                                                            }) =>
+                                                                requestDecision({
+                                                                    pids,
+                                                                    decision,
+                                                                    code,
+                                                                })
+                                                            }
+                                                        />
+                                                    )}
+                                                </div>
                                             </div>
                                         </>
                                     )}
@@ -3983,25 +4401,6 @@ const CleaningPage = () => {
                     )}
                 </div>
             </div>
-
-            {/* 오른쪽에서 열리는 「왜」 상세 드로어 */}
-            <CleaningDetailDrawer
-                isOpen={drawerState.open}
-                pid={drawerState.pid}
-                detailData={drawerState.data}
-                isLoading={drawerState.loading}
-                errorText={drawerState.error}
-                stateCodes={stateCodes}
-                excludeBelow={runExcludeBelow}
-                checkBelow={runCheckBelow}
-                isDeciding={isDeciding}
-                onClose={() =>
-                    setDrawerState((prev) => ({ ...prev, open: false }))
-                }
-                onDecide={({ pids, decision, code }) =>
-                    requestDecision({ pids, decision, code })
-                }
-            />
 
             {/* [제외] 전 쿼터 확인 모달 */}
             <CleaningQuotaConfirmModal
