@@ -419,6 +419,10 @@ div.k-grid-header {
   background: inherit;
 }
 
+.k-grid .k-filter-row {
+  display: none;
+}
+
 .k-grid-header th.k-header {
   border-top: none;
   border-bottom: 1px solid #012011;

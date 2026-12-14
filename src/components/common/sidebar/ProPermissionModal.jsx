@@ -347,7 +347,7 @@ const ProPermissionModal = ({ open, onClose }) => {
     if (!open) return null;
 
     return ReactDOM.createPortal(
-        <div className="pp-modal-overlay" onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}>
+        <div className="pp-modal-overlay">
             <div className="pp-modal-container">
                 {/* Header */}
                 <div className="pp-modal-header">
@@ -510,7 +510,7 @@ const ProPermissionModal = ({ open, onClose }) => {
                                     reorderable: true,
                                     rowRender: rowRender,
                                     sortable: { mode: "multiple", allowUnsort: true },
-                                    filterable: true,
+                                    filterable: false,
                                     sortChange: ({ sort }) => setSort(sort ?? []),
                                     filterChange: ({ filter }) => setFilter(filter ?? undefined),
                                     sort,
