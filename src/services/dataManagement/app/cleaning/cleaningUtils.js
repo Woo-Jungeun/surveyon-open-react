@@ -100,7 +100,8 @@ export function extractPersonDeductions(p, branchNameMap = BRANCH_DEFAULT_NAMES)
 
 /**
  * quota.cells 정규화 (배열 / 객체 맵 모두 대응)
- * 반환: { list: [{ key, label, target, complete, cleaned }], map: Map<key, cell> }
+ * - 서버 표준 필드명 c.quota ("quota1:q25*q35/1*1" 등) 최우선 매핑
+ * 반환: { list: [{ key, quota, label, target, complete, cleaned }], map: Map<key, cell> }
  */
 export function normalizeQuotaCells(quota) {
     const rawCells = quota?.cells;
@@ -111,11 +112,19 @@ export function normalizeQuotaCells(quota) {
     if (Array.isArray(rawCells)) {
         rawCells.forEach((c, idx) => {
             if (!c) return;
-            const key = String(
-                c.key ?? c.cellKey ?? c.quotaKey ?? c.id ?? c.cell ?? c.code ?? idx
-            );
+            const rawKey =
+                c.quota ??
+                c.key ??
+                c.cellKey ??
+                c.quotaKey ??
+                c.id ??
+                c.cell ??
+                c.code ??
+                idx;
+            const key = String(rawKey).trim();
             const item = {
                 key,
+                quota: key,
                 label: c.label ?? c.name ?? key,
                 target: Number(c.target ?? 0),
                 complete: Number(c.complete ?? 0),
@@ -127,9 +136,12 @@ export function normalizeQuotaCells(quota) {
     } else if (typeof rawCells === "object") {
         Object.entries(rawCells).forEach(([k, c]) => {
             if (!c || typeof c !== "object") return;
-            const key = String(c.key ?? k);
+            const key = String(
+                c.quota ?? c.key ?? c.cellKey ?? c.quotaKey ?? k
+            ).trim();
             const item = {
                 key,
+                quota: key,
                 label: c.label ?? c.name ?? key,
                 target: Number(c.target ?? 0),
                 complete: Number(c.complete ?? 0),
@@ -143,15 +155,62 @@ export function normalizeQuotaCells(quota) {
 }
 
 /**
- * 특정 PID가 속한 쿼터 칸 key 배열 반환
+ * quota.people 에서 특정 PID 항목({ cells: [...], warn: ... }) 조회
+ * - PID 키가 문자열/숫자/공백 포함인 경우 및 배열 형태 모두 안전 대응
+ */
+export function getPersonQuotaEntry(quota, pid) {
+    const qp = quota?.people;
+    if (!qp || pid == null) return null;
+    const pidStr = String(pid).trim();
+    if (!pidStr) return null;
+
+    if (Array.isArray(qp)) {
+        return (
+            qp.find((item) => String(item?.pid ?? "").trim() === pidStr) || null
+        );
+    }
+    if (typeof qp === "object") {
+        if (qp[pid] !== undefined) return qp[pid];
+        if (qp[pidStr] !== undefined) return qp[pidStr];
+    }
+    return null;
+}
+
+/**
+ * 특정 PID가 속한 쿼터 칸 key(quota) 배열 반환
  */
 export function getPersonQuotaCellKeys(quota, pid) {
-    if (!quota?.people || pid == null) return [];
-    const entry = quota.people[pid] ?? quota.people[String(pid)];
+    const entry = getPersonQuotaEntry(quota, pid);
     if (!entry) return [];
-    if (Array.isArray(entry)) return entry.map(String);
-    if (Array.isArray(entry.cells)) return entry.cells.map(String);
-    return [];
+    const rawList = Array.isArray(entry)
+        ? entry
+        : Array.isArray(entry.cells)
+            ? entry.cells
+            : Array.isArray(entry.quotas)
+                ? entry.quotas
+                : entry.quota
+                    ? [entry.quota]
+                    : [];
+    return rawList
+        .map((item) => {
+            if (item == null) return "";
+            if (typeof item === "object") {
+                return String(
+                    item.quota ?? item.key ?? item.cellKey ?? item.id ?? ""
+                ).trim();
+            }
+            return String(item).trim();
+        })
+        .filter(Boolean);
+}
+
+/**
+ * 특정 PID의 쿼터 경고 문구(people[pid].warn) 반환 (없으면 null)
+ */
+export function getPersonQuotaWarn(quota, pid) {
+    const entry = getPersonQuotaEntry(quota, pid);
+    if (!entry || typeof entry !== "object" || Array.isArray(entry)) return null;
+    return entry.warn ? String(entry.warn) : null;
 }
 
 /**

@@ -59,6 +59,7 @@ import {
     formatHistoryDetail,
     getDecisionDisplayName,
     getPersonQuotaCellKeys,
+    getPersonQuotaWarn,
     getVerdictDisplayName,
     isCheckPerson,
     normalizeQuotaCells,
@@ -2750,6 +2751,12 @@ const CleaningPage = () => {
                                                                                     p.pid
                                                                                 )
                                                                                 : [];
+                                                                            const personQuotaWarn = hasQuotaCells
+                                                                                ? getPersonQuotaWarn(
+                                                                                    runData?.quota,
+                                                                                    p.pid
+                                                                                )
+                                                                                : null;
                                                                             const personCells = cellKeys
                                                                                 .map((k) =>
                                                                                     quotaInfo.map.get(k)
@@ -2875,12 +2882,21 @@ const CleaningPage = () => {
                                                                                         <td className="cl-col-quota">
                                                                                             {personCells.length ===
                                                                                                 0 ? (
-                                                                                                <span
-                                                                                                    className="cl-muted-dash"
-                                                                                                    title="칸 정보 없음"
-                                                                                                >
-                                                                                                    —
-                                                                                                </span>
+                                                                                                personQuotaWarn ? (
+                                                                                                    <span
+                                                                                                        className="cl-quota-warn-text"
+                                                                                                        title={personQuotaWarn}
+                                                                                                    >
+                                                                                                        {personQuotaWarn}
+                                                                                                    </span>
+                                                                                                ) : (
+                                                                                                    <span
+                                                                                                        className="cl-muted-dash"
+                                                                                                        title="칸 정보 없음"
+                                                                                                    >
+                                                                                                        —
+                                                                                                    </span>
+                                                                                                )
                                                                                             ) : (
                                                                                                 <div className="cl-person-quotas">
                                                                                                     {personCells.map(
@@ -2903,18 +2919,26 @@ const CleaningPage = () => {
                                                                                                                     }
                                                                                                                     type="button"
                                                                                                                     className={`cl-quota-cell-chip is-${qTone}`}
-                                                                                                                    onClick={() =>
+                                                                                                                    onClick={() => {
+                                                                                                                        const isSame =
+                                                                                                                            quotaFilterKey ===
+                                                                                                                            cell.key;
                                                                                                                         setQuotaFilterKey(
-                                                                                                                            (
-                                                                                                                                prev
-                                                                                                                            ) =>
-                                                                                                                                prev ===
-                                                                                                                                    cell.key
-                                                                                                                                    ? ""
-                                                                                                                                    : cell.key
-                                                                                                                        )
+                                                                                                                            isSame
+                                                                                                                                ? ""
+                                                                                                                                : cell.key
+                                                                                                                        );
+                                                                                                                        if (!isSame) {
+                                                                                                                            setListSubTab(
+                                                                                                                                "all"
+                                                                                                                            );
+                                                                                                                        }
+                                                                                                                    }}
+                                                                                                                    title={
+                                                                                                                        personQuotaWarn
+                                                                                                                            ? `${personQuotaWarn} · 누르면 이 쿼터 칸 응답자만 봅니다`
+                                                                                                                            : "누르면 이 쿼터 칸 응답자만 봅니다"
                                                                                                                     }
-                                                                                                                    title="누르면 이 쿼터 칸 응답자만 봅니다"
                                                                                                                 >
                                                                                                                     <span className="cl-qchip-title">
                                                                                                                         {
@@ -2934,6 +2958,14 @@ const CleaningPage = () => {
                                                                                                                 </button>
                                                                                                             );
                                                                                                         }
+                                                                                                    )}
+                                                                                                    {personQuotaWarn && (
+                                                                                                        <span
+                                                                                                            className="cl-quota-warn-text"
+                                                                                                            title={personQuotaWarn}
+                                                                                                        >
+                                                                                                            {personQuotaWarn}
+                                                                                                        </span>
                                                                                                     )}
                                                                                                 </div>
                                                                                             )}

@@ -2667,6 +2667,13 @@
     user-select: none;
 }
 
+.cl-quota-warn-text {
+    font-size: 11.5px;
+    font-weight: 500;
+    color: #b45309;
+    line-height: 1.35;
+}
+
 /* 4) 감점 항목 칩: 슬림 태그 + 감점 수치 가독성 강화 */
 .cl-ded-chips {
     display: flex;
@@ -3771,7 +3778,7 @@
     text-overflow: ellipsis;
 }
 
-.cl-page .cl-header-criteria-pill > span {
+.cl-page .cl-header-criteria-pill>span {
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
