@@ -126,20 +126,25 @@ surveyon-common/  (중앙 Bare Git: J:\01. 각 부서 내 자료\15. 솔루션�
 > Windows `npm`은 한글·공백이 포함된 `git+file://` 경로에서 파싱 오류가 발생하므로, 각 파트 개발자는 반드시 아래 **`--install-links "file:J:/.../_browse/surveyon-theme/main"`** 표준 명령어로 로컬 `node_modules`에 실제 파일 복사 설치를 수행합니다.
 
 ### 1) [각 파트 개발자] 신규 프로젝트 초기 설치
-> 최초 1회 PC 환경 설정(`git config --global --add safe.directory '*'` 등 로컬 Git 지침 3장)이 완료된 상태에서, 반드시 **본인 로컬 PC(`D:\dev\...` 등)** 에서 실행합니다. (최신 Vite는 React 19를 기본 설치하므로 **React 18(`^18.2.0`) 고정 필수**)
+> 최초 1회 PC 환경 설정(`git config --global --add safe.directory '*'` 등 로컬 Git 지침 3장)이 완료된 상태에서, 반드시 **본인 로컬 PC(`D:\dev\...` 등)** 에서 실행합니다.  
+> - **React 18 & `lucide-react` 최신 버전 고정 필수**: 최신 Vite의 React 19 방지뿐만 아니라, 사내 백엔드+프론트 공용 템플릿(`설문온_NewProject`의 `WebUI/`) 위에 세팅할 때 기존 `package.json`에 남아 있는 구버전 `"lucide-react": "^0.330.0"` 때문에 아이콘 크기가 찌그러지거나 최신 아이콘 import 에러가 발생하는 것을 막기 위해 **`lucide-react@^0.554.0`을 반드시 함께 설치**합니다.  
+> - **`.npmrc` (`install-links=true`) 생성 필수**: 추후 다른 라이브러리를 `npm install <패키지>`로 추가 설치할 때 `--install-links` 옵션을 빼먹어도 `surveyon-common` 복사본이 풀리지 않도록 루트에 `.npmrc`를 먼저 만들어 둡니다.
 
 ```powershell
-# 1. 본인 로컬 PC 작업 폴더에서 Vite React 프로젝트 생성 (또는 본인 저장소 git clone 후 진입)
+# 1. 본인 로컬 PC 작업 폴더에서 Vite React 프로젝트 생성 (또는 공용 템플릿 WebUI 폴더 진입)
 npm create vite@latest my-surveyon-service -- --template react
 cd my-surveyon-service
 
-# 2. React 18 버전 고정 (React 19 사용 금지)
-npm install react@^18.2.0 react-dom@^18.2.0
+# 2. 추후 npm install <패키지> 추가 설치 시에도 --install-links 누락 사고가 나지 않도록 .npmrc 고정
+Set-Content -Path .npmrc -Value "install-links=true" -Encoding UTF8
 
-# 3. 사내 J방 공통 테마/사이드바 패키지 복사 설치 (--install-links 필수: 심볼릭 링크 대신 로컬 실제 폴더로 복사)
+# 3. React 18 및 lucide-react 버전 강제 고정 (React 19 금지 + 공용 템플릿 구버전 lucide-react ^0.330.0 덮어쓰기)
+npm install react@^18.2.0 react-dom@^18.2.0 lucide-react@^0.554.0
+
+# 4. 사내 J방 공통 테마/사이드바 패키지 복사 설치 (--install-links 필수: 심볼릭 링크 대신 로컬 실제 폴더로 복사)
 npm install --install-links "file:J:/01. 각 부서 내 자료/15. 솔루션본부/Z. AI솔루션팀/프로젝트-설문온/Git/_browse/surveyon-theme/main"
 
-# 4. J방(J:\01. 각 부서 내 자료\15. 솔루션본부\Z. AI솔루션팀\KendoReact)의 telerik-license.txt 를 프로젝트 루트에 넣은 뒤 활성화
+# 5. J방(J:\01. 각 부서 내 자료\15. 솔루션본부\Z. AI솔루션팀\KendoReact)의 telerik-license.txt 를 프로젝트 루트에 넣은 뒤 활성화
 npx kendo-ui-license activate
 ```
 
@@ -179,7 +184,7 @@ git push jdrive main
 
 ## 5. 새 프로젝트 생성부터 초기 설치·세팅까지 한 번에 끝내는 AI 프롬프트 (복사용)
 
-빈 폴더(또는 방금 `git clone` 받은 빈 저장소)에서 Cursor, Antigravity, Claude Code 등 AI 코딩 도구를 열고 **아래 프롬프트를 통째로 복사해 첫 지시로 입력**하면 **프로젝트 생성 → React 18 고정 → `surveyon-theme.git` 설치 → J방 Kendo 라이선스 활성화 → 표준 환경 세팅 → 빌드 검증**까지 한 번에 완료됩니다.  
+빈 폴더 또는 사내 백엔드+프론트 공용 템플릿(`설문온_NewProject`의 `WebUI/` 등)에서 Cursor, Antigravity, Claude Code 등 AI 코딩 도구를 열고 **아래 프롬프트를 통째로 복사해 첫 지시로 입력**하면 **프로젝트 생성 → `.npmrc`(`install-links=true`) 고정 → React 18 & `lucide-react` 최신 버전 정렬 → `surveyon-theme.git` 설치 → J방 Kendo 라이선스 활성화 → 표준 환경 세팅 → 빌드 검증**까지 한 번에 완료됩니다.  
 *(맨 위 `[프로젝트 정보]` 4줄만 본인 담당 파트에 맞게 바꿔서 입력하세요.)*
 
 ```text
@@ -193,9 +198,12 @@ git push jdrive main
 - 첫 화면 컴포넌트 및 기본 경로: SamplePage / 경로: /survey_management/setting
 - 2차 세부메뉴(SubSidebar) 사용 여부: 사용 (preset="surveySetting", activeKey="overview")  # (불필요 시 '미사용' 으로 변경)
 
-[1단계: 프로젝트 생성 및 사내 J방 공통 패키지 설치]
+[1단계: 프로젝트 생성, .npmrc 고정 및 사내 J방 공통 패키지 설치]
 1. 현재 폴더에 package.json이 없다면 Vite + React 프로젝트를 생성해.
-   - 단, surveyon-common 및 Kendo UI 호환을 위해 react, react-dom은 반드시 ^18.2.0 버전으로 맞춰서 설치할 것 (React 19 사용 금지).
+   - 프로젝트 루트(./.npmrc, package.json과 같은 위치)에 아래 한 줄짜리 `.npmrc` 파일을 반드시 생성해 두어라 (나중에 담당자가 다른 패키지를 `npm install <패키지>`로 추가 설치할 때 `--install-links` 옵션을 빼먹어서 `surveyon-common` 연결이 풀려버리는 사고를 원천 방지하기 위함이며, `.gitignore`에 넣지 말고 유지할 것):
+     install-links=true
+   - 빈 폴더든 백엔드+프론트 공용 템플릿(설문온_NewProject의 WebUI/ 등 기존 package.json이 있는 폴더)이든 상관없이, React 19 충돌 및 기존 템플릿 package.json에 박혀 있던 구버전 `"lucide-react": "^0.330.0"`으로 인한 아이콘 크기 찌그러짐·최신 아이콘 import 에러를 막기 위해 반드시 아래 명령어로 버전을 명시해 강제 설치(덮어쓰기)할 것:
+     npm install react@^18.2.0 react-dom@^18.2.0 lucide-react@^0.554.0
 2. 사내 공용 J드라이브에 배포된 공통 테마/사이드바 패키지(surveyon-theme.git 자동 펼침 경로)를 아래 명령어로 복사 설치해 (`--install-links` 옵션 필수 — Windows 한글/공백 경로에서 `git+file://` 은 사용하지 말 것):
    npm install --install-links "file:J:/01. 각 부서 내 자료/15. 솔루션본부/Z. AI솔루션팀/프로젝트-설문온/Git/_browse/surveyon-theme/main"
    그리고 추후 테마 업데이트 공지 시 한 줄로 최신 파일을 덮어쓸 수 있도록 package.json의 "scripts"에 아래 스크립트도 함께 등록해 줘:
@@ -217,8 +225,8 @@ git push jdrive main
 6. vite.config.js 설정:
    - 통합 도메인 하위 IIS 폴더 배포 시 JS/CSS 에셋 경로가 충돌하지 않도록 base: '[위에서 지정한 서비스 베이스 경로]/' (예: '/survey_management/')를 설정해.
    - ESM 환경 호환을 위해 fileURLToPath(new URL('./src', import.meta.url))로 '@' 별칭을 설정하고, 백엔드 프록시(^/APIs, ^/o -> https://stest.hrc.kr 및 프로젝트 신규 등록 POF 조회용 /api -> https://hpropublic.hrcglobal.com) 설정을 적용해.
-   - Git 원본 소스 패키지 연동 시 훅/Context 분리나 CJS default export 에러가 나지 않도록 아래 설정을 반드시 그대로 포함해:
-     * resolve.dedupe: ['react', 'react-dom', 'react-router-dom', 'react-redux']
+   - Git 원본 소스 패키지 연동 시 훅/Context 분리, 아이콘 중복 로드, CJS default export 에러가 나지 않도록 아래 설정을 반드시 그대로 포함해:
+     * resolve.dedupe: ['react', 'react-dom', 'react-router-dom', 'react-redux', 'lucide-react']
      * optimizeDeps.exclude: ['surveyon-common']
      * optimizeDeps.include: ['prop-types', 'crypto-js', 'moment', 'html2canvas', 'axios', 'react-cookie', 'redux', 'redux-persist', '@reduxjs/toolkit']
 7. index.html 파비콘, 글로벌 CSS 정리 및 import 순서 엄수 (중요):
