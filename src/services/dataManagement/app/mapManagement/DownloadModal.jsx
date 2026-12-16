@@ -8,6 +8,7 @@ import * as signalR from "@microsoft/signalr";
 import { AES256 } from "@/common/utils/AES256";
 import {
     AiOpenToggleSection,
+    DataCleaningToggleSection,
     ExportTextConfirmModal,
     parseExportContentDispositionFilename
 } from './ExportTextConfirmModal';
@@ -49,6 +50,10 @@ const DownloadModal = ({ isOpen, onClose, onCustomDownload, customFilterInfo = n
     const [aiOpenEnabled, setAiOpenEnabled] = useState(true);
     const [aiOpenCount, setAiOpenCount] = useState(0);
     const [aiOpenNote, setAiOpenNote] = useState('');
+    // [C] 「데이터 클리닝」 스위치 상태 (창을 열 때마다 기본 꺼짐, 다운로드 창 전용)
+    const [dataCleaningEnabled, setDataCleaningEnabled] = useState(false);
+    const [dataCleaningCount, setDataCleaningCount] = useState(0);
+    const [dataCleaningNote, setDataCleaningNote] = useState('');
     const [statesLoaded, setStatesLoaded] = useState(false);
 
     // [B] 「출력할 때 확인 팝업」 상태 (CP949 미지원 글자 확인)
@@ -93,6 +98,9 @@ const DownloadModal = ({ isOpen, onClose, onCustomDownload, customFilterInfo = n
             setAiOpenEnabled(true);
             setAiOpenCount(0);
             setAiOpenNote('');
+            setDataCleaningEnabled(false);
+            setDataCleaningCount(0);
+            setDataCleaningNote('');
             setStatesLoaded(false);
             setTextConfirmModal({
                 isOpen: false,
@@ -122,6 +130,9 @@ const DownloadModal = ({ isOpen, onClose, onCustomDownload, customFilterInfo = n
             setAiOpenEnabled(true);
             setAiOpenCount(0);
             setAiOpenNote('');
+            setDataCleaningEnabled(false);
+            setDataCleaningCount(0);
+            setDataCleaningNote('');
             setStatesLoaded(false);
             setTextConfirmModal({
                 isOpen: false,
@@ -147,6 +158,8 @@ const DownloadModal = ({ isOpen, onClose, onCustomDownload, customFilterInfo = n
                         setExcludedCount(res.resultjson?.excludedCount || 0);
                         setAiOpenCount(Number(res.resultjson?.aiOpenCount ?? 0));
                         setAiOpenNote(res.resultjson?.aiOpenNote ?? '');
+                        setDataCleaningCount(Number(res.resultjson?.dataCleaningCount ?? 0));
+                        setDataCleaningNote(res.resultjson?.dataCleaningNote ?? '');
                         setStatesLoaded(true);
                         setStateErrorMsg(null);
                     } else {
@@ -155,6 +168,8 @@ const DownloadModal = ({ isOpen, onClose, onCustomDownload, customFilterInfo = n
                         setExcludedCount(0);
                         setAiOpenCount(0);
                         setAiOpenNote('');
+                        setDataCleaningCount(0);
+                        setDataCleaningNote('');
                         setStatesLoaded(false);
                         setStateErrorMsg(res?.resultjson?.errorcontent || res?.message || '데이터를 찾을 수 없습니다.');
                     }
@@ -270,27 +285,30 @@ const DownloadModal = ({ isOpen, onClose, onCustomDownload, customFilterInfo = n
     };
 
     const shouldSendAiOpenFalse = statesLoaded && Number(aiOpenCount) > 0 && !aiOpenEnabled;
+    const shouldSendDataCleaningTrue = statesLoaded && Number(dataCleaningCount) > 0 && Boolean(dataCleaningEnabled);
 
     /**
      * PC 내보내기 도구 실행 (surveyonexport://run?...)
-     * ① 1회용 티켓 발급 (POST /export/supply/ticket — 꺼짐이면 aiOpen: false)
+     * ① 1회용 티켓 발급 (POST /export/supply/ticket — 꺼짐이면 aiOpen: false, 데이터 클리닝 켜짐이면 dataCleaning: true)
      * ② 프로토콜 실행 직전 상태 리셋 (POST /export/supply/tool/reset)
      * ③ 프로토콜 URL 조립 및 실행 (surveyonexport://run?...)
      * ④ 10초 뒤 1회 구동 확인 (POST /export/supply/tool/status)
      */
-    const launchExportTool = async (gbParam, pn, userId, answerStateCode = '4', aiOpenFalseOverride = null) => {
+    const launchExportTool = async (gbParam, pn, userId, answerStateCode = '4', aiOpenFalseOverride = null, dataCleaningTrueOverride = null) => {
         try {
             setDownloading(true);
             setCheckingTool(true);
             setCountdown(10);
 
             const sendAiOpenFalse = aiOpenFalseOverride !== null ? aiOpenFalseOverride : shouldSendAiOpenFalse;
+            const sendDataCleaningTrue = dataCleaningTrueOverride !== null ? dataCleaningTrueOverride : shouldSendDataCleaningTrue;
 
             // ① 티켓 발급 (POST /export/supply/ticket)
             const ticketRes = await exportSupplyTicket.mutateAsync({
                 pn,
                 user: userId,
-                ...(sendAiOpenFalse ? { aiOpen: false } : {})
+                ...(sendAiOpenFalse ? { aiOpen: false } : {}),
+                ...(sendDataCleaningTrue ? { dataCleaning: true } : {})
             });
 
             if (String(ticketRes?.success) !== '777' || !ticketRes?.resultjson?.ticket) {
@@ -596,7 +614,14 @@ const DownloadModal = ({ isOpen, onClose, onCustomDownload, customFilterInfo = n
             // 🟢 [PC 도구 트랙] track === 'tool' 검사 (서버 거부 → 즉시 PC 도구 트랙 실행)
             if (j?.resultjson?.track === 'tool') {
                 setTextConfirmModal(prev => ({ ...prev, isOpen: false, submittingChoice: null, progressText: '' }));
-                await launchExportTool(gbParam, pn, userId, answerStateCode, baseBody.aiOpen === false);
+                await launchExportTool(
+                    gbParam,
+                    pn,
+                    userId,
+                    answerStateCode,
+                    baseBody.aiOpen === false,
+                    baseBody.dataCleaning === true
+                );
                 return;
             }
 
@@ -666,7 +691,8 @@ const DownloadModal = ({ isOpen, onClose, onCustomDownload, customFilterInfo = n
             gb: gbParam,
             user: userId,
             answerStateCode: answerStateCode || '4',
-            ...(shouldSendAiOpenFalse ? { aiOpen: false } : {})
+            ...(shouldSendAiOpenFalse ? { aiOpen: false } : {}),
+            ...(shouldSendDataCleaningTrue ? { dataCleaning: true } : {})
         };
 
         await sendExportRequest(baseBody, { choice: 'ask' }, false);
@@ -1573,13 +1599,21 @@ const DownloadModal = ({ isOpen, onClose, onCustomDownload, customFilterInfo = n
                         </div>
                     )}
 
-                    {/* [A] 「AI 오픈 적용」 토글 — 창 맨 아래 · [다운로드] 버튼 바로 위 ([바로 받기]와 [다운로드] 둘 다 적용) */}
-                    <div style={{ marginBottom: isAccordionOpen ? '12px' : '0' }}>
+                    {/* [A] 「AI 오픈 적용」 + [C] 「데이터 클리닝」 스위치 — [다운로드] 버튼 바로 위 나란히 배치 ([바로 받기]와 [다운로드] 둘 다 적용) */}
+                    <div className="dm-export-toggles-grid" style={{ marginBottom: isAccordionOpen ? '12px' : '0' }}>
                         <AiOpenToggleSection
                             checked={aiOpenEnabled}
                             onChange={setAiOpenEnabled}
                             aiOpenCount={aiOpenCount}
                             aiOpenNote={aiOpenNote}
+                            statesLoaded={statesLoaded && !stateErrorMsg}
+                            disabled={downloading || downloadingSav || checkingTool || !!stateErrorMsg}
+                        />
+                        <DataCleaningToggleSection
+                            checked={dataCleaningEnabled}
+                            onChange={setDataCleaningEnabled}
+                            dataCleaningCount={dataCleaningCount}
+                            dataCleaningNote={dataCleaningNote}
                             statesLoaded={statesLoaded && !stateErrorMsg}
                             disabled={downloading || downloadingSav || checkingTool || !!stateErrorMsg}
                         />

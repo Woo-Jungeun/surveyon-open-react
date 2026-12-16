@@ -7,7 +7,7 @@ import Sidebar from "./Sidebar";
 import {
   Info, Database, Wrench, FileText, Target, BarChart3, Grid,
   Table, ClipboardList, Sparkles, Upload, RefreshCw, Clock, Users, BrainCircuit, ShieldCheck, Columns, LayoutDashboard, PlusCircle, FileCog, Wand2,
-  Map as MapIcon, ClipboardCheck, Sparkle, Trash2, Palette, Pencil, SlidersHorizontal, FlaskConical
+  Map as MapIcon, ClipboardCheck, Sparkle, Trash2, Palette, FilePenLine, SlidersHorizontal, FlaskConical
 } from "lucide-react";
 import { modalContext } from "@/components/common/Modal.jsx";
 import { loadingSpinnerContext } from "@/components/common/LoadingSpinner.jsx";
@@ -547,7 +547,10 @@ const AppSidebar = ({ service, onOpenProjectModal, id = "app-sidebar", ...restSi
     } else if (currentMode === "dataManagement") {
       if (project.merge_pn) fetchDataInfo(project.merge_pn);
       window.dispatchEvent(new Event("pageSelected"));
-      if (!location.pathname.startsWith("/data_management/setting/cleaning")) {
+      if (
+        !location.pathname.startsWith("/data_management/setting/cleaning") &&
+        !location.pathname.startsWith("/data_management/setting/data_cleaning")
+      ) {
         navigate("/data_management/setting/map");
       }
     } else if (currentMode === "aiOpen") {
@@ -838,6 +841,12 @@ const AppSidebar = ({ service, onOpenProjectModal, id = "app-sidebar", ...restSi
       subBadgeTone: "is-amber"
     };
 
+    const dataCleaningMenuItem = {
+      label: "데이터 클리닝",
+      path: "/data_management/setting/data_cleaning",
+      icon: FilePenLine
+    };
+
     const mgmtItems = [
       {
         label: "데이터설정",
@@ -858,7 +867,7 @@ const AppSidebar = ({ service, onOpenProjectModal, id = "app-sidebar", ...restSi
       });
     }
 
-    mgmtItems[mgmtItems.length - 1].items.push(cleaningMenuItem);
+    mgmtItems[mgmtItems.length - 1].items.push(cleaningMenuItem, dataCleaningMenuItem);
 
     computedMenuGroups = mgmtItems;
 

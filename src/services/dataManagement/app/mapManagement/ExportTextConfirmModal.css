@@ -5,6 +5,20 @@
    - 다운로드 창(기본): 화이트 옵션 바 (좌측 제목·설명 — 우측 스위치)
    - 커스텀 다운로드 창(.is-compact): 형식 카드 안쪽 중첩 박스 없는 상단 구분선 행
    ======================================================== */
+/* 다운로드 창 하단 2열 옵션 바 (「AI 오픈 적용」 + 「데이터 클리닝」 나란히 배치) */
+.dm-export-toggles-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+    align-items: stretch;
+}
+
+@media (max-width: 560px) {
+    .dm-export-toggles-grid {
+        grid-template-columns: 1fr;
+    }
+}
+
 .dm-ai-open-wrap {
     position: relative;
     display: flex;
@@ -85,6 +99,12 @@
 
 /* aiOpenCount === 0: 숨기지 않고 회색(켜짐 자리 · 못 바꿈) */
 .dm-ai-open-switch.is-locked {
+    background-color: #cbd5e1 !important;
+    opacity: 0.85;
+}
+
+/* dataCleaningCount === 0: 회색(꺼짐 자리 · 못 바꿈) */
+.dm-ai-open-switch.is-locked-off {
     background-color: #cbd5e1 !important;
     opacity: 0.85;
 }
@@ -181,6 +201,10 @@
     border-width: 0 5px 5px 5px;
     border-style: solid;
     border-color: transparent transparent #1e293b transparent;
+}
+
+.dm-export-toggles-grid .dm-ai-open-tooltip {
+    max-width: 256px;
 }
 
 .dm-ai-open-wrap.is-has-tooltip:hover .dm-ai-open-tooltip,

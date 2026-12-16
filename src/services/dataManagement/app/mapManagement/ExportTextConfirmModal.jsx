@@ -115,6 +115,81 @@ export const AiOpenToggleSection = ({
 };
 
 /**
+ * 「데이터 클리닝」 스위치 블록 (다운로드 창 전용 · 커스텀 다운로드 창에는 표시하지 않음)
+ * - 기본 꺼짐(false), 창을 열 때마다 초기화
+ * - dataCleaningCount > 0: 스위치 활성화 + 하단에 dataCleaningNote 그대로 표출
+ * - dataCleaningCount === 0: 회색 비활성(꺼짐 자리 · 못 바꿈) + 마우스 오버 시 dataCleaningNote 툴팁
+ */
+export const DataCleaningToggleSection = ({
+    checked = false,
+    onChange,
+    dataCleaningCount = null,
+    dataCleaningNote = '',
+    statesLoaded = false,
+    disabled = false,
+}) => {
+    const numericCount = Number(dataCleaningCount ?? 0);
+    const isZeroCount = statesLoaded && numericCount === 0;
+    const hasPositiveCount = statesLoaded && numericCount > 0;
+    const isUnavailable = !statesLoaded || isZeroCount;
+    const isSwitchLocked = isUnavailable || disabled;
+
+    const handleToggle = () => {
+        if (isSwitchLocked) return;
+        if (onChange) onChange(!checked);
+    };
+
+    const tooltipText = isZeroCount
+        ? (dataCleaningNote || '데이터 클리닝이 없는 설문입니다.')
+        : '';
+
+    return (
+        <div
+            className={[
+                'dm-ai-open-wrap',
+                isSwitchLocked ? 'is-disabled' : 'is-interactive',
+                tooltipText ? 'is-has-tooltip' : ''
+            ].filter(Boolean).join(' ')}
+            onClick={handleToggle}
+        >
+            <div className="dm-ai-open-top">
+                <span className="dm-ai-open-label">데이터 클리닝</span>
+
+                <button
+                    type="button"
+                    role="switch"
+                    aria-checked={isUnavailable ? false : !!checked}
+                    aria-label="데이터 클리닝"
+                    disabled={isSwitchLocked}
+                    onClick={(e) => {
+                        e.stopPropagation();
+                        handleToggle();
+                    }}
+                    className={[
+                        'dm-ai-open-switch',
+                        isUnavailable
+                            ? 'is-locked-off'
+                            : (checked ? 'is-on' : 'is-off')
+                    ].join(' ')}
+                >
+                    <span className="dm-ai-open-thumb" />
+                </button>
+            </div>
+
+            {hasPositiveCount && dataCleaningNote && (
+                <p className="dm-ai-open-note">{dataCleaningNote}</p>
+            )}
+
+            {tooltipText && (
+                <span className="dm-ai-open-tooltip" role="tooltip">
+                    {tooltipText}
+                </span>
+            )}
+        </div>
+    );
+};
+
+/**
  * 원문(text) 내 문제 글자(bad) 시각적 하이라이트 렌더링 (원본 문자열 자체는 변경하지 않음)
  */
 function renderHighlightedOriginalText(text, badTokens) {

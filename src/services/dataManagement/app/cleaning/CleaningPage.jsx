@@ -2645,9 +2645,9 @@ const CleaningPage = () => {
                                                             title="이번 검사에서 조회된 전체 응답자 목록입니다."
                                                         >
                                                             <div className="cl-big-texts">
-                                                                <span className="cl-big-label">전부</span>
+                                                                <span className="cl-big-label">전체</span>
                                                                 <span className="cl-big-sub">
-                                                                    점검 목록 전체
+                                                                    점검 대상 응답자
                                                                 </span>
                                                             </div>
                                                             <span className="cl-big-num is-slate">
