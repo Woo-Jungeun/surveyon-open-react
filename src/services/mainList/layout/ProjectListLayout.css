@@ -400,6 +400,44 @@
     background: #fff !important;
 }
 
+/* 헤더 table과 본문 table 모두 fixed 레이아웃 + 스크롤바 폭(6px) 1:1 일치로 세로 구분선 완벽 정렬 */
+.project-list-page #grid_01 .k-grid-header table,
+.project-list-page #grid_01 .k-grid-content table,
+.project-list-page .cmn_grid.singlehead .k-grid-header table,
+.project-list-page .cmn_grid.singlehead .k-grid-content table {
+    table-layout: fixed !important;
+    width: 100% !important;
+}
+
+.project-list-page #grid_01 .k-grid-header,
+.project-list-page .cmn_grid.singlehead .k-grid-header {
+    box-sizing: border-box !important;
+    border-left: none !important;
+    border-right: none !important;
+    padding-left: 0 !important;
+    padding-right: 6px !important;
+    padding-inline-end: 6px !important;
+}
+
+.project-list-page #grid_01 .k-grid-header-wrap,
+.project-list-page .cmn_grid.singlehead .k-grid-header-wrap {
+    box-sizing: border-box !important;
+    width: 100% !important;
+    margin-right: 0 !important;
+    border-right: none !important;
+}
+
+.project-list-page #grid_01 .k-grid-content,
+.project-list-page .cmn_grid.singlehead .k-grid-content {
+    overflow-y: scroll !important;
+}
+
+.project-list-page #grid_01 .k-grid-content::-webkit-scrollbar,
+.project-list-page .cmn_grid.singlehead .k-grid-content::-webkit-scrollbar {
+    width: 6px !important;
+    height: 6px !important;
+}
+
 /* -------------------------------------
    PROJECT LIST SYNC PROGRESS BAR (FROM SURVEY TEST PROGRESS MODAL)
    ------------------------------------- */

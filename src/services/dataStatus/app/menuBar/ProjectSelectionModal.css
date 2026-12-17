@@ -774,14 +774,23 @@ body:has(.ps-modal-overlay) .tooltip-title::before {
     display: none !important;
 }
 
+/* 헤더 table과 본문 table 모두 fixed 레이아웃 + 스크롤바 폭(6px) 1:1 일치로 세로 구분선 완벽 정렬 */
+.ps-modal-container #grid_01 .k-grid-header table,
+.ps-modal-container #grid_01 .k-grid-content table,
+.ps-modal-container .cmn_grid.singlehead .k-grid-header table,
+.ps-modal-container .cmn_grid.singlehead .k-grid-content table {
+    table-layout: fixed !important;
+    width: 100% !important;
+}
+
 .ps-modal-container #grid_01 .k-grid-header,
 .ps-modal-container .cmn_grid.singlehead .k-grid-header {
     box-sizing: border-box !important;
     border-left: none !important;
     border-right: none !important;
     padding-left: 0 !important;
-    padding-right: 12px !important;
-    padding-inline-end: 12px !important;
+    padding-right: 6px !important;
+    padding-inline-end: 6px !important;
 }
 
 .ps-modal-container #grid_01 .k-grid-header-wrap,
@@ -790,4 +799,15 @@ body:has(.ps-modal-overlay) .tooltip-title::before {
     width: 100% !important;
     margin-right: 0 !important;
     border-right: none !important;
+}
+
+.ps-modal-container #grid_01 .k-grid-content,
+.ps-modal-container .cmn_grid.singlehead .k-grid-content {
+    overflow-y: scroll !important;
+}
+
+.ps-modal-container #grid_01 .k-grid-content::-webkit-scrollbar,
+.ps-modal-container .cmn_grid.singlehead .k-grid-content::-webkit-scrollbar {
+    width: 6px !important;
+    height: 6px !important;
 }

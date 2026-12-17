@@ -1599,25 +1599,30 @@ const DownloadModal = ({ isOpen, onClose, onCustomDownload, customFilterInfo = n
                         </div>
                     )}
 
-                    {/* [A] 「AI 오픈 적용」 + [C] 「데이터 클리닝」 스위치 — [다운로드] 버튼 바로 위 나란히 배치 ([바로 받기]와 [다운로드] 둘 다 적용) */}
-                    <div className="dm-export-toggles-grid" style={{ marginBottom: isAccordionOpen ? '12px' : '0' }}>
-                        <AiOpenToggleSection
-                            checked={aiOpenEnabled}
-                            onChange={setAiOpenEnabled}
-                            aiOpenCount={aiOpenCount}
-                            aiOpenNote={aiOpenNote}
-                            statesLoaded={statesLoaded && !stateErrorMsg}
-                            disabled={downloading || downloadingSav || checkingTool || !!stateErrorMsg}
-                        />
-                        <DataCleaningToggleSection
-                            checked={dataCleaningEnabled}
-                            onChange={setDataCleaningEnabled}
-                            dataCleaningCount={dataCleaningCount}
-                            dataCleaningNote={dataCleaningNote}
-                            statesLoaded={statesLoaded && !stateErrorMsg}
-                            disabled={downloading || downloadingSav || checkingTool || !!stateErrorMsg}
-                        />
-                    </div>
+                    {/* [A] 「AI 오픈 적용」 + [C] 「데이터 클리닝」 스위치 — 있는 항목(> 0)만 노출 (둘 다 있으면 2열, 하나면 1열 전체 폭, 둘 다 없으면 영역 숨김) */}
+                    {statesLoaded && !stateErrorMsg && (Number(aiOpenCount) > 0 || Number(dataCleaningCount) > 0) && (
+                        <div
+                            className={`dm-export-toggles-grid ${Number(aiOpenCount) > 0 && Number(dataCleaningCount) > 0 ? 'is-two-cols' : ''}`}
+                            style={{ marginBottom: isAccordionOpen ? '12px' : '0' }}
+                        >
+                            <AiOpenToggleSection
+                                checked={aiOpenEnabled}
+                                onChange={setAiOpenEnabled}
+                                aiOpenCount={aiOpenCount}
+                                aiOpenNote={aiOpenNote}
+                                statesLoaded={statesLoaded && !stateErrorMsg}
+                                disabled={downloading || downloadingSav || checkingTool || !!stateErrorMsg}
+                            />
+                            <DataCleaningToggleSection
+                                checked={dataCleaningEnabled}
+                                onChange={setDataCleaningEnabled}
+                                dataCleaningCount={dataCleaningCount}
+                                dataCleaningNote={dataCleaningNote}
+                                statesLoaded={statesLoaded && !stateErrorMsg}
+                                disabled={downloading || downloadingSav || checkingTool || !!stateErrorMsg}
+                            />
+                        </div>
+                    )}
 
                     {/* 6. Footer Buttons (다른 형식으로 받기 펼침 시 [다운로드] 버튼) */}
                     {isAccordionOpen && (

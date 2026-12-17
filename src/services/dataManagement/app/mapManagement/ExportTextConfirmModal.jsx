@@ -42,8 +42,7 @@ export function parseExportContentDispositionFilename(contentDisposition, fallba
 /**
  * 「AI 오픈 적용」 공통 토글 블록 (다운로드 창 · 커스텀 다운로드 창 공용)
  * - 기본 켜짐(true), 창마다 독립 상태
- * - aiOpenCount > 0: 토글 활성화 + 하단에 aiOpenNote 그대로 표출
- * - aiOpenCount === 0: 숨기지 않고 회색(켜짐 자리 · 못 바꿈) + 마우스 오버 시 aiOpenNote 툴팁
+ * - aiOpenCount > 0 일 때만 노출 (0건이거나 미로드 시 비노출)
  */
 export const AiOpenToggleSection = ({
     checked = true,
@@ -55,25 +54,21 @@ export const AiOpenToggleSection = ({
     compact = false
 }) => {
     const numericCount = Number(aiOpenCount ?? 0);
-    const isZeroCount = statesLoaded && numericCount === 0;
-    const hasPositiveCount = statesLoaded && numericCount > 0;
-    const isUnavailable = !statesLoaded || isZeroCount;
-    const isSwitchLocked = isUnavailable || disabled;
+    if (!statesLoaded || numericCount <= 0) {
+        return null;
+    }
 
     const handleToggle = () => {
-        if (isSwitchLocked) return;
+        if (disabled) return;
         if (onChange) onChange(!checked);
     };
-
-    const tooltipText = isZeroCount ? (aiOpenNote || '') : '';
 
     return (
         <div
             className={[
                 'dm-ai-open-wrap',
                 compact ? 'is-compact' : '',
-                isSwitchLocked ? 'is-disabled' : 'is-interactive',
-                tooltipText ? 'is-has-tooltip' : ''
+                disabled ? 'is-disabled' : 'is-interactive',
             ].filter(Boolean).join(' ')}
             onClick={handleToggle}
         >
@@ -83,32 +78,24 @@ export const AiOpenToggleSection = ({
                 <button
                     type="button"
                     role="switch"
-                    aria-checked={isUnavailable ? true : !!checked}
+                    aria-checked={!!checked}
                     aria-label="AI 오픈 적용"
-                    disabled={isSwitchLocked}
+                    disabled={disabled}
                     onClick={(e) => {
                         e.stopPropagation();
                         handleToggle();
                     }}
                     className={[
                         'dm-ai-open-switch',
-                        isUnavailable
-                            ? 'is-locked'
-                            : (checked ? 'is-on' : 'is-off')
+                        checked ? 'is-on' : 'is-off'
                     ].join(' ')}
                 >
                     <span className="dm-ai-open-thumb" />
                 </button>
             </div>
 
-            {hasPositiveCount && aiOpenNote && (
+            {aiOpenNote && (
                 <p className="dm-ai-open-note">{aiOpenNote}</p>
-            )}
-
-            {tooltipText && (
-                <span className="dm-ai-open-tooltip" role="tooltip">
-                    {tooltipText}
-                </span>
             )}
         </div>
     );
@@ -117,8 +104,7 @@ export const AiOpenToggleSection = ({
 /**
  * 「데이터 클리닝」 스위치 블록 (다운로드 창 전용 · 커스텀 다운로드 창에는 표시하지 않음)
  * - 기본 꺼짐(false), 창을 열 때마다 초기화
- * - dataCleaningCount > 0: 스위치 활성화 + 하단에 dataCleaningNote 그대로 표출
- * - dataCleaningCount === 0: 회색 비활성(꺼짐 자리 · 못 바꿈) + 마우스 오버 시 dataCleaningNote 툴팁
+ * - dataCleaningCount > 0 일 때만 노출 (0건이거나 미로드 시 비노출)
  */
 export const DataCleaningToggleSection = ({
     checked = false,
@@ -129,26 +115,20 @@ export const DataCleaningToggleSection = ({
     disabled = false,
 }) => {
     const numericCount = Number(dataCleaningCount ?? 0);
-    const isZeroCount = statesLoaded && numericCount === 0;
-    const hasPositiveCount = statesLoaded && numericCount > 0;
-    const isUnavailable = !statesLoaded || isZeroCount;
-    const isSwitchLocked = isUnavailable || disabled;
+    if (!statesLoaded || numericCount <= 0) {
+        return null;
+    }
 
     const handleToggle = () => {
-        if (isSwitchLocked) return;
+        if (disabled) return;
         if (onChange) onChange(!checked);
     };
-
-    const tooltipText = isZeroCount
-        ? (dataCleaningNote || '데이터 클리닝이 없는 설문입니다.')
-        : '';
 
     return (
         <div
             className={[
                 'dm-ai-open-wrap',
-                isSwitchLocked ? 'is-disabled' : 'is-interactive',
-                tooltipText ? 'is-has-tooltip' : ''
+                disabled ? 'is-disabled' : 'is-interactive',
             ].filter(Boolean).join(' ')}
             onClick={handleToggle}
         >
@@ -158,32 +138,24 @@ export const DataCleaningToggleSection = ({
                 <button
                     type="button"
                     role="switch"
-                    aria-checked={isUnavailable ? false : !!checked}
+                    aria-checked={!!checked}
                     aria-label="데이터 클리닝"
-                    disabled={isSwitchLocked}
+                    disabled={disabled}
                     onClick={(e) => {
                         e.stopPropagation();
                         handleToggle();
                     }}
                     className={[
                         'dm-ai-open-switch',
-                        isUnavailable
-                            ? 'is-locked-off'
-                            : (checked ? 'is-on' : 'is-off')
+                        checked ? 'is-on' : 'is-off'
                     ].join(' ')}
                 >
                     <span className="dm-ai-open-thumb" />
                 </button>
             </div>
 
-            {hasPositiveCount && dataCleaningNote && (
+            {dataCleaningNote && (
                 <p className="dm-ai-open-note">{dataCleaningNote}</p>
-            )}
-
-            {tooltipText && (
-                <span className="dm-ai-open-tooltip" role="tooltip">
-                    {tooltipText}
-                </span>
             )}
         </div>
     );

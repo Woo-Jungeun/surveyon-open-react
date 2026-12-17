@@ -164,12 +164,16 @@ const CleaningPage = () => {
     const [selectedPids, setSelectedPids] = useState([]);
     const [bulkCode, setBulkCode] = useState("");
 
-    // [쿼터 현황] 말풍선 위치 계산 (Portal + 외곽 카드/하단 푸터 안쪽으로 maxHeight 자동 제한)
+    // [쿼터 현황] 말풍선 위치 계산 (좌측 버튼 정렬 · Portal + 외곽 카드/하단 푸터 안쪽으로 maxHeight 자동 제한)
     const updateQuotaPopoverPos = useCallback(() => {
         if (!quotaPanelOpen || !quotaBtnRef.current) return;
         const rect = quotaBtnRef.current.getBoundingClientRect();
         const shellRect = shellCardRef.current?.getBoundingClientRect();
-        const right = Math.max(16, window.innerWidth - rect.right);
+        const popoverW = Math.min(468, window.innerWidth - 32);
+        const left = Math.max(
+            16,
+            Math.min(rect.left, window.innerWidth - popoverW - 16)
+        );
 
         const bottomLimit = Math.min(
             window.innerHeight - 16,
@@ -187,14 +191,14 @@ const CleaningPage = () => {
             setQuotaPopoverPos({
                 placement: "top",
                 bottom: window.innerHeight - rect.top + 10,
-                right,
+                left,
                 maxHeight: Math.max(180, Math.min(400, Math.floor(availAbove))),
             });
         } else {
             setQuotaPopoverPos({
                 placement: "bottom",
                 top: rect.bottom + 10,
-                right,
+                left,
                 maxHeight: Math.max(180, Math.min(400, Math.floor(availBelow))),
             });
         }
@@ -286,9 +290,9 @@ const CleaningPage = () => {
         rows: [],
     });
 
-    // 말풍선 바깥 클릭 닫기 (처음이세요? 및 상단 알림 칩 말풍선)
+    // 말풍선 / 드롭다운 바깥 클릭 및 Esc 닫기 (처음이세요? · 상단 알림 칩 · 쿼터 현황 드롭다운)
     useEffect(() => {
-        if (!introOpen && !expandedChipKey) return undefined;
+        if (!introOpen && !expandedChipKey && !quotaPanelOpen) return undefined;
         const onDocDown = (e) => {
             if (introOpen && introRef.current && !introRef.current.contains(e.target)) {
                 setIntroOpen(false);
@@ -300,10 +304,26 @@ const CleaningPage = () => {
             ) {
                 setExpandedChipKey(null);
             }
+            if (
+                quotaPanelOpen &&
+                !quotaBtnRef.current?.contains(e.target) &&
+                !quotaPopoverRef.current?.contains(e.target)
+            ) {
+                setQuotaPanelOpen(false);
+            }
+        };
+        const onKeyDown = (e) => {
+            if (e.key === "Escape" && quotaPanelOpen) {
+                setQuotaPanelOpen(false);
+            }
         };
         document.addEventListener("mousedown", onDocDown);
-        return () => document.removeEventListener("mousedown", onDocDown);
-    }, [introOpen, expandedChipKey]);
+        document.addEventListener("keydown", onKeyDown);
+        return () => {
+            document.removeEventListener("mousedown", onDocDown);
+            document.removeEventListener("keydown", onKeyDown);
+        };
+    }, [introOpen, expandedChipKey, quotaPanelOpen]);
 
     // 사이드바에서 설문(프로젝트) 변경 감지
     useEffect(() => {
@@ -362,8 +382,10 @@ const CleaningPage = () => {
     }, []);
 
     /**
-     * 설문 번호가 바뀔 때마다 이전 설문의 펼친 짝 · 요약 HTML · 검사 결과를 모두 비우고 status 호출
+     * 설문 번호가 바뀌거나 화면에 처음 진입할 때마다 이전 설문 상태를 비우고 자동으로 status → 검사(/cleaning) 실행
      */
+    const executeCleaningRunRef = useRef(null);
+
     useEffect(() => {
         // 진행 중인 요청 정리
         runSeqRef.current += 1;
@@ -372,8 +394,11 @@ const CleaningPage = () => {
         runHubRef.current?.stop?.().catch(() => { });
         runHubRef.current = null;
         setIsRunning(false);
+        setStatusLoading(false);
         drawerAbortRef.current?.abort?.();
 
+        setStatusData(null);
+        setLockState(null);
         setRunData(null);
         setRunDataPn("");
         setTopBanner(null);
@@ -419,26 +444,20 @@ const CleaningPage = () => {
         });
 
         if (!currentPn || !userId) {
-            setStatusData(null);
-            setLockState(null);
-            return;
+            return undefined;
         }
 
-        let alive = true;
-        setStatusLoading(true);
-        postCleaningStatus({ pn: currentPn, user: userId })
-            .then((res) => {
-                if (!alive) return;
-                applyStatusResult(res, true);
-            })
-            .finally(() => {
-                if (alive) setStatusLoading(false);
-            });
+        // 진입 및 설문 변경 시 자동으로 검사 API(/cleaning/status → /cleaning) 실행
+        executeCleaningRunRef.current?.({ isAutoEntry: true });
 
         return () => {
-            alive = false;
+            runSeqRef.current += 1;
+            runAbortRef.current?.abort?.();
+            runAbortRef.current = null;
+            runHubRef.current?.stop?.().catch(() => { });
+            runHubRef.current = null;
         };
-    }, [currentPn, userId, applyStatusResult]);
+    }, [currentPn, userId]);
 
     // ─── 기준 탭 계산값 ────────────────────────────────────────────
     const settingsEnabled = statusData?.settings?.enabled !== false;
@@ -505,9 +524,11 @@ const CleaningPage = () => {
 
     // ─── ② [검사] 실행 및 [중지] ─────────────────────────────────
     const executeCleaningRun = useCallback(
-        async ({ skipPreStatus = false, preserveBanner = false } = {}) => {
+        async ({ skipPreStatus = false, preserveBanner = false, isAutoEntry = false } = {}) => {
             if (!currentPn || !userId) {
-                modal.showAlert("알림", "설문 프로젝트 또는 사용자 정보가 없습니다.");
+                if (!isAutoEntry) {
+                    modal.showAlert("알림", "설문 프로젝트 또는 사용자 정보가 없습니다.");
+                }
                 return;
             }
 
@@ -524,9 +545,10 @@ const CleaningPage = () => {
             setRunProgress({ percent: 0, message: "" });
 
             let connection = null;
+            let freshStatusJson = null;
 
             try {
-                // 1) [검사] 전 status 확인 (904 면 멈춤 · 중지 시 즉시 종료)
+                // 1) [검사] 전 status 확인 (904 면 멈춤 · 중지 시 즉시 종료 · 자동 진입 시 기준값도 함께 초기화)
                 if (!skipPreStatus) {
                     const stRes = await postCleaningStatus(
                         { pn: currentPn, user: userId },
@@ -535,9 +557,10 @@ const CleaningPage = () => {
                     if (stRes.canceled || abortController.signal.aborted || runSeqRef.current !== runId) {
                         return;
                     }
-                    if (!applyStatusResult(stRes, false)) {
+                    if (!applyStatusResult(stRes, isAutoEntry)) {
                         return;
                     }
+                    freshStatusJson = stRes.resultjson || {};
                 }
 
                 // 2) SignalR 연결 (중지 신호 및 4초 타임아웃과 경합해 0% 단계에서도 즉시 중지 가능)
@@ -563,7 +586,7 @@ const CleaningPage = () => {
                     // SignalR 실패 시에도 검사 API는 정상 진행
                 }
 
-                // 3) 요청 본문 조립 (빈 점수 칸은 보내지 않음 · oneEnough / skip 은 늘 빈 배열)
+                // 3) 요청 본문 조립 (빈 점수 칸은 보내지 않음 · 자동 진입 시 방금 받은 status의 저장된 off 기준을 그대로 사용)
                 const payload = {
                     pn: currentPn,
                     user: userId,
@@ -572,14 +595,24 @@ const CleaningPage = () => {
                     skip: [],
                 };
 
-                if (excludeInput.trim() !== "" && Number.isFinite(Number(excludeInput.trim()))) {
-                    payload.excludeBelow = Number(excludeInput.trim());
+                if (!isAutoEntry) {
+                    if (excludeInput.trim() !== "" && Number.isFinite(Number(excludeInput.trim()))) {
+                        payload.excludeBelow = Number(excludeInput.trim());
+                    }
+                    if (checkInput.trim() !== "" && Number.isFinite(Number(checkInput.trim()))) {
+                        payload.checkBelow = Number(checkInput.trim());
+                    }
                 }
-                if (checkInput.trim() !== "" && Number.isFinite(Number(checkInput.trim()))) {
-                    payload.checkBelow = Number(checkInput.trim());
-                }
-                if (settingsEnabled) {
-                    payload.off = Array.from(offBranches).map((branch) => ({
+
+                const resolvedSettingsEnabled = isAutoEntry
+                    ? freshStatusJson?.settings?.enabled !== false
+                    : settingsEnabled;
+                const resolvedOffBranches = isAutoEntry
+                    ? parseOffBranchesSet(freshStatusJson?.criteria?.off)
+                    : offBranches;
+
+                if (resolvedSettingsEnabled) {
+                    payload.off = Array.from(resolvedOffBranches).map((branch) => ({
                         branch,
                         reason: "",
                     }));
@@ -683,6 +716,7 @@ const CleaningPage = () => {
             applyStatusResult,
         ]
     );
+    executeCleaningRunRef.current = executeCleaningRun;
 
     const handleAbortRun = () => {
         runSeqRef.current += 1;
@@ -2698,115 +2732,25 @@ const CleaningPage = () => {
                                             <div className="cl-list-flat">
                                                 <div className="cl-sub-toolbar">
                                                     <div className="cl-sub-toolbar-left">
-                                                        {quotaFilterKey &&
-                                                            (() => {
-                                                                const activeQuotaCell =
-                                                                    quotaInfo.map.get(
-                                                                        quotaFilterKey
-                                                                    );
-                                                                const isShortQuota =
-                                                                    activeQuotaCell &&
-                                                                    activeQuotaCell.complete <
-                                                                        activeQuotaCell.target;
-                                                                return (
-                                                                    <button
-                                                                        type="button"
-                                                                        className="cl-quota-filter-chip"
-                                                                        onClick={() =>
-                                                                            setQuotaFilterKey(
-                                                                                ""
-                                                                            )
-                                                                        }
-                                                                        title="클릭하여 쿼터 필터 해제"
-                                                                    >
-                                                                        <LayoutGrid
-                                                                            size={13}
-                                                                            className="cl-qfilter-icon"
-                                                                        />
-                                                                        <span className="cl-qfilter-label">
-                                                                            쿼터
-                                                                        </span>
-                                                                        <span
-                                                                            className="cl-qfilter-sep"
-                                                                            aria-hidden="true"
-                                                                        />
-                                                                        <strong className="cl-qfilter-val">
-                                                                            {activeQuotaCell?.label ||
-                                                                                quotaFilterKey}
-                                                                        </strong>
-                                                                        {activeQuotaCell && (
-                                                                            <span
-                                                                                className={`cl-qfilter-nums ${
-                                                                                    isShortQuota
-                                                                                        ? "is-short"
-                                                                                        : ""
-                                                                                }`}
-                                                                                title={`완료 ${activeQuotaCell.complete} · 목표 ${activeQuotaCell.target}`}
-                                                                            >
-                                                                                {
-                                                                                    activeQuotaCell.complete
-                                                                                }
-                                                                                /
-                                                                                {
-                                                                                    activeQuotaCell.target
-                                                                                }
-                                                                            </span>
-                                                                        )}
-                                                                        <span
-                                                                            className="cl-qfilter-close"
-                                                                            aria-hidden="true"
-                                                                        >
-                                                                            <X
-                                                                                size={
-                                                                                    12.5
-                                                                                }
-                                                                                strokeWidth={
-                                                                                    2.3
-                                                                                }
-                                                                            />
-                                                                        </span>
-                                                                    </button>
-                                                                );
-                                                            })()}
-                                                    </div>
-
-                                                    <div className="cl-sub-toolbar-right">
-                                                        <div className="cl-pid-search-box">
-                                                            <Search size={14} className="cl-pid-search-icon" />
-                                                            <input
-                                                                type="text"
-                                                                className="cl-pid-input"
-                                                                placeholder="PID 검색"
-                                                                value={pidSearch}
-                                                                onChange={(e) =>
-                                                                    setPidSearch(e.target.value)
-                                                                }
-                                                            />
-                                                            {pidSearch && (
-                                                                <button
-                                                                    type="button"
-                                                                    className="cl-pid-clear"
-                                                                    onClick={() => setPidSearch("")}
-                                                                    aria-label="PID 검색어 지우기"
-                                                                >
-                                                                    <X size={13} />
-                                                                </button>
-                                                            )}
-                                                        </div>
-
                                                         {hasQuotaCells && (
                                                             <div className="cl-quota-popover-wrap">
                                                                 <button
                                                                     ref={quotaBtnRef}
                                                                     type="button"
+                                                                    aria-expanded={quotaPanelOpen}
+                                                                    aria-haspopup="listbox"
                                                                     className={`cl-btn cl-btn-outline cl-quota-btn ${quotaPanelOpen ? "is-active" : ""
                                                                         }`}
                                                                     onClick={() =>
-                                                                        setQuotaPanelOpen(true)
+                                                                        setQuotaPanelOpen((v) => !v)
                                                                     }
                                                                 >
                                                                     <LayoutGrid size={14} />
                                                                     <span>쿼터 현황</span>
+                                                                    <ChevronDown
+                                                                        size={13.5}
+                                                                        className={`cl-quota-btn-chevron ${quotaPanelOpen ? "is-open" : ""}`}
+                                                                    />
                                                                 </button>
 
                                                                 {quotaPanelOpen &&
@@ -2821,7 +2765,7 @@ const CleaningPage = () => {
                                                                             style={{
                                                                                 top: quotaPopoverPos.top,
                                                                                 bottom: quotaPopoverPos.bottom,
-                                                                                right: quotaPopoverPos.right,
+                                                                                left: quotaPopoverPos.left,
                                                                                 maxHeight: `${quotaPopoverPos.maxHeight}px`,
                                                                             }}
                                                                             role="dialog"
@@ -2841,9 +2785,10 @@ const CleaningPage = () => {
                                                                                         <button
                                                                                             type="button"
                                                                                             className="cl-quota-reset-link"
-                                                                                            onClick={() =>
-                                                                                                setQuotaFilterKey("")
-                                                                                            }
+                                                                                            onClick={() => {
+                                                                                                setQuotaFilterKey("");
+                                                                                                setQuotaPanelOpen(false);
+                                                                                            }}
                                                                                         >
                                                                                             선택 해제
                                                                                         </button>
@@ -2912,15 +2857,21 @@ const CleaningPage = () => {
                                                                                                             e.preventDefault()
                                                                                                         }
                                                                                                         onClick={() => {
+                                                                                                            const isClearing =
+                                                                                                                quotaFilterKey ===
+                                                                                                                cell.key;
                                                                                                             setQuotaFilterKey(
-                                                                                                                (prev) =>
-                                                                                                                    prev ===
-                                                                                                                        cell.key
-                                                                                                                        ? ""
-                                                                                                                        : cell.key
+                                                                                                                isClearing
+                                                                                                                    ? ""
+                                                                                                                    : cell.key
                                                                                                             );
-                                                                                                            setListSubTab(
-                                                                                                                "all"
+                                                                                                            if (!isClearing) {
+                                                                                                                setListSubTab(
+                                                                                                                    "all"
+                                                                                                                );
+                                                                                                            }
+                                                                                                            setQuotaPanelOpen(
+                                                                                                                false
                                                                                                             );
                                                                                                         }}
                                                                                                     >
@@ -2958,16 +2909,110 @@ const CleaningPage = () => {
                                                                     )}
                                                             </div>
                                                         )}
+
+                                                        {quotaFilterKey &&
+                                                            (() => {
+                                                                const activeQuotaCell =
+                                                                    quotaInfo.map.get(
+                                                                        quotaFilterKey
+                                                                    );
+                                                                const isShortQuota =
+                                                                    activeQuotaCell &&
+                                                                    activeQuotaCell.complete <
+                                                                    activeQuotaCell.target;
+                                                                return (
+                                                                    <button
+                                                                        type="button"
+                                                                        className="cl-quota-filter-chip"
+                                                                        onClick={() =>
+                                                                            setQuotaFilterKey(
+                                                                                ""
+                                                                            )
+                                                                        }
+                                                                        title="클릭하여 쿼터 필터 해제"
+                                                                    >
+                                                                        <LayoutGrid
+                                                                            size={13}
+                                                                            className="cl-qfilter-icon"
+                                                                        />
+                                                                        <span className="cl-qfilter-label">
+                                                                            쿼터
+                                                                        </span>
+                                                                        <span
+                                                                            className="cl-qfilter-sep"
+                                                                            aria-hidden="true"
+                                                                        />
+                                                                        <strong className="cl-qfilter-val">
+                                                                            {activeQuotaCell?.label ||
+                                                                                quotaFilterKey}
+                                                                        </strong>
+                                                                        {activeQuotaCell && (
+                                                                            <span
+                                                                                className={`cl-qfilter-nums ${isShortQuota
+                                                                                        ? "is-short"
+                                                                                        : ""
+                                                                                    }`}
+                                                                                title={`완료 ${activeQuotaCell.complete} · 목표 ${activeQuotaCell.target}`}
+                                                                            >
+                                                                                {
+                                                                                    activeQuotaCell.complete
+                                                                                }
+                                                                                /
+                                                                                {
+                                                                                    activeQuotaCell.target
+                                                                                }
+                                                                            </span>
+                                                                        )}
+                                                                        <span
+                                                                            className="cl-qfilter-close"
+                                                                            aria-hidden="true"
+                                                                        >
+                                                                            <X
+                                                                                size={
+                                                                                    12.5
+                                                                                }
+                                                                                strokeWidth={
+                                                                                    2.3
+                                                                                }
+                                                                            />
+                                                                        </span>
+                                                                    </button>
+                                                                );
+                                                            })()}
+                                                    </div>
+
+                                                    <div className="cl-sub-toolbar-right">
+                                                        <div className="cl-pid-search-box">
+                                                            <Search size={14} className="cl-pid-search-icon" />
+                                                            <input
+                                                                type="text"
+                                                                className="cl-pid-input"
+                                                                placeholder="PID 검색"
+                                                                value={pidSearch}
+                                                                onChange={(e) =>
+                                                                    setPidSearch(e.target.value)
+                                                                }
+                                                            />
+                                                            {pidSearch && (
+                                                                <button
+                                                                    type="button"
+                                                                    className="cl-pid-clear"
+                                                                    onClick={() => setPidSearch("")}
+                                                                    aria-label="PID 검색어 지우기"
+                                                                >
+                                                                    <X size={13} />
+                                                                </button>
+                                                            )}
+                                                        </div>
                                                     </div>
                                                 </div>
 
                                                 {/* 좌우 2단 분할 작업 영역 (좌: 응답자 목록 표 · 우: 선택 PID 상세 감점 사유 및 제외/유지) */}
                                                 <div
-                                                    className={`cl-split-workspace ${
-                                                        isSplitOpen
+                                                    className={`cl-split-workspace ${isSplitOpen
                                                             ? "is-split"
                                                             : "is-full"
-                                                    }`}
+                                                        }`}
                                                 >
                                                     <div className="cl-split-left">
                                                         {/* 응답자 목록 표 (헤더 고정 + 헤더 아래부터 스크롤 시작 · 욕 글은 절대 표시하지 않음) */}
@@ -3080,499 +3125,498 @@ const CleaningPage = () => {
                                                                                     </td>
                                                                                 </tr>
                                                                             ) : (
-                                                                        visiblePeople.map((p) => {
-                                                                            const pidStr = String(p.pid);
-                                                                            const isChecked =
-                                                                                selectedPidSet.has(pidStr);
-                                                                            const verdictTone =
-                                                                                p.verdict === "exclude"
-                                                                                    ? "exclude"
-                                                                                    : p.verdict === "check"
-                                                                                        ? "check"
-                                                                                        : "normal";
-                                                                            const dedChips =
-                                                                                extractPersonDeductions(
-                                                                                    p,
-                                                                                    branchNameMap
-                                                                                );
-                                                                            const cellKeys = hasQuotaCells
-                                                                                ? getPersonQuotaCellKeys(
-                                                                                    runData?.quota,
-                                                                                    p.pid
-                                                                                )
-                                                                                : [];
-                                                                            const personQuotaWarn = hasQuotaCells
-                                                                                ? getPersonQuotaWarn(
-                                                                                    runData?.quota,
-                                                                                    p.pid
-                                                                                )
-                                                                                : null;
-                                                                            const personCells = cellKeys
-                                                                                .map((k) =>
-                                                                                    quotaInfo.map.get(k)
-                                                                                )
-                                                                                .filter(Boolean);
-
-                                                                            const profaneCount = Number(
-                                                                                p.profane ?? 0
-                                                                            );
-                                                                            const profaneQs = Array.isArray(
-                                                                                p.profaneQuestions
-                                                                            )
-                                                                                ? p.profaneQuestions.join(
-                                                                                    " · "
-                                                                                )
-                                                                                : "";
-                                                                            const profaneTitle =
-                                                                                profaneCount > 0
-                                                                                    ? `비속어가 들어간 오픈 답 ${profaneCount}개${profaneQs
-                                                                                        ? ` — ${profaneQs}`
-                                                                                        : ""
-                                                                                    } · 글은 PID 를 누르면 보입니다(점수에는 넣지 않음)`
-                                                                                    : undefined;
-
-                                                                            const isActiveDetail =
-                                                                                isSplitOpen &&
-                                                                                String(
-                                                                                    drawerState.pid
-                                                                                ) === pidStr;
-                                                                            const rowClassName = [
-                                                                                "cl-person-row",
-                                                                                isChecked
-                                                                                    ? "is-row-selected"
-                                                                                    : "",
-                                                                                isActiveDetail
-                                                                                    ? "is-active-detail"
-                                                                                    : "",
-                                                                            ]
-                                                                                .filter(Boolean)
-                                                                                .join(" ");
-
-                                                                            return (
-                                                                                <tr
-                                                                                    key={pidStr}
-                                                                                    data-pid-row={pidStr}
-                                                                                    className={rowClassName}
-                                                                                    onClick={(e) => {
-                                                                                        if (
-                                                                                            e.target &&
-                                                                                            typeof e.target
-                                                                                                .closest ===
-                                                                                                "function" &&
-                                                                                            e.target.closest(
-                                                                                                "button, input, a, .cl-checkbox, .cl-quota-cell-chip, .cl-row-qbtn"
-                                                                                            )
-                                                                                        ) {
-                                                                                            return;
-                                                                                        }
-                                                                                        openDetailDrawer(
-                                                                                            pidStr
+                                                                                visiblePeople.map((p) => {
+                                                                                    const pidStr = String(p.pid);
+                                                                                    const isChecked =
+                                                                                        selectedPidSet.has(pidStr);
+                                                                                    const verdictTone =
+                                                                                        p.verdict === "exclude"
+                                                                                            ? "exclude"
+                                                                                            : p.verdict === "check"
+                                                                                                ? "check"
+                                                                                                : "normal";
+                                                                                    const dedChips =
+                                                                                        extractPersonDeductions(
+                                                                                            p,
+                                                                                            branchNameMap
                                                                                         );
-                                                                                    }}
-                                                                                >
-                                                                                    <td className="cl-col-chk">
-                                                                                        <button
-                                                                                            type="button"
-                                                                                            role="checkbox"
-                                                                                            aria-checked={
-                                                                                                isChecked
-                                                                                            }
-                                                                                            className={`cl-checkbox ${isChecked
-                                                                                                ? "is-checked"
-                                                                                                : ""
-                                                                                                }`}
-                                                                                            onClick={() =>
-                                                                                                toggleSelectPid(
-                                                                                                    pidStr
-                                                                                                )
-                                                                                            }
-                                                                                            aria-label={`PID ${pidStr} 선택`}
-                                                                                        >
-                                                                                            {isChecked && (
-                                                                                                <Check
-                                                                                                    size={
-                                                                                                        12
-                                                                                                    }
-                                                                                                    strokeWidth={
-                                                                                                        3
-                                                                                                    }
-                                                                                                />
-                                                                                            )}
-                                                                                        </button>
-                                                                                    </td>
+                                                                                    const cellKeys = hasQuotaCells
+                                                                                        ? getPersonQuotaCellKeys(
+                                                                                            runData?.quota,
+                                                                                            p.pid
+                                                                                        )
+                                                                                        : [];
+                                                                                    const personQuotaWarn = hasQuotaCells
+                                                                                        ? getPersonQuotaWarn(
+                                                                                            runData?.quota,
+                                                                                            p.pid
+                                                                                        )
+                                                                                        : null;
+                                                                                    const personCells = cellKeys
+                                                                                        .map((k) =>
+                                                                                            quotaInfo.map.get(k)
+                                                                                        )
+                                                                                        .filter(Boolean);
 
-                                                                                    <td className="cl-col-pid">
-                                                                                        <button
-                                                                                            type="button"
-                                                                                            className={`cl-pid-link ${
-                                                                                                isActiveDetail
-                                                                                                    ? "is-active"
-                                                                                                    : ""
-                                                                                            }`}
-                                                                                            onClick={() =>
+                                                                                    const profaneCount = Number(
+                                                                                        p.profane ?? 0
+                                                                                    );
+                                                                                    const profaneQs = Array.isArray(
+                                                                                        p.profaneQuestions
+                                                                                    )
+                                                                                        ? p.profaneQuestions.join(
+                                                                                            " · "
+                                                                                        )
+                                                                                        : "";
+                                                                                    const profaneTitle =
+                                                                                        profaneCount > 0
+                                                                                            ? `비속어가 들어간 오픈 답 ${profaneCount}개${profaneQs
+                                                                                                ? ` — ${profaneQs}`
+                                                                                                : ""
+                                                                                            } · 글은 PID 를 누르면 보입니다(점수에는 넣지 않음)`
+                                                                                            : undefined;
+
+                                                                                    const isActiveDetail =
+                                                                                        isSplitOpen &&
+                                                                                        String(
+                                                                                            drawerState.pid
+                                                                                        ) === pidStr;
+                                                                                    const rowClassName = [
+                                                                                        "cl-person-row",
+                                                                                        isChecked
+                                                                                            ? "is-row-selected"
+                                                                                            : "",
+                                                                                        isActiveDetail
+                                                                                            ? "is-active-detail"
+                                                                                            : "",
+                                                                                    ]
+                                                                                        .filter(Boolean)
+                                                                                        .join(" ");
+
+                                                                                    return (
+                                                                                        <tr
+                                                                                            key={pidStr}
+                                                                                            data-pid-row={pidStr}
+                                                                                            className={rowClassName}
+                                                                                            onClick={(e) => {
+                                                                                                if (
+                                                                                                    e.target &&
+                                                                                                    typeof e.target
+                                                                                                        .closest ===
+                                                                                                    "function" &&
+                                                                                                    e.target.closest(
+                                                                                                        "button, input, a, .cl-checkbox, .cl-quota-cell-chip, .cl-row-qbtn"
+                                                                                                    )
+                                                                                                ) {
+                                                                                                    return;
+                                                                                                }
                                                                                                 openDetailDrawer(
                                                                                                     pidStr
-                                                                                                )
-                                                                                            }
-                                                                                            title="클릭하여 우측 상세 감점 사유 보기"
+                                                                                                );
+                                                                                            }}
                                                                                         >
-                                                                                            <span>{pidStr}</span>
-                                                                                            <ChevronRight size={13} className="cl-pid-arrow" />
-                                                                                        </button>
-                                                                                    </td>
-
-                                                                                    <td className="cl-col-verdict">
-                                                                                        <div className="cl-verdict-badges">
-                                                                                            <span
-                                                                                                className={`cl-verdict-pill is-${verdictTone}`}
-                                                                                            >
-                                                                                                {getVerdictDisplayName(
-                                                                                                    p
-                                                                                                )}{" "}
-                                                                                                ·{" "}
-                                                                                                <strong>
-                                                                                                    {p.score}점
-                                                                                                </strong>
-                                                                                            </span>
-                                                                                            {profaneCount >
-                                                                                                0 && (
-                                                                                                    <span
-                                                                                                        className="cl-profane-badge"
-                                                                                                        title={
-                                                                                                            profaneTitle
-                                                                                                        }
-                                                                                                    >
-                                                                                                        비속어{" "}
-                                                                                                        {
-                                                                                                            profaneCount
-                                                                                                        }
-                                                                                                    </span>
-                                                                                                )}
-                                                                                            {Number(
-                                                                                                p.flags
-                                                                                            ) > 0 && (
-                                                                                                    <span className="cl-flags-text">
-                                                                                                        데이터 오류{" "}
-                                                                                                        {
-                                                                                                            p.flags
-                                                                                                        }
-                                                                                                        건
-                                                                                                    </span>
-                                                                                                )}
-                                                                                        </div>
-                                                                                    </td>
-
-                                                                                    {hasQuotaCells && (
-                                                                                        <td className="cl-col-quota">
-                                                                                            {personCells.length ===
-                                                                                                0 ? (
-                                                                                                personQuotaWarn ? (
-                                                                                                    <span
-                                                                                                        className="cl-quota-warn-pill"
-                                                                                                        title={personQuotaWarn}
-                                                                                                    >
-                                                                                                        {personQuotaWarn}
-                                                                                                    </span>
-                                                                                                ) : (
-                                                                                                    <span
-                                                                                                        className="cl-muted-dash"
-                                                                                                        title="칸 정보 없음"
-                                                                                                    >
-                                                                                                        —
-                                                                                                    </span>
-                                                                                                )
-                                                                                            ) : (
-                                                                                                <div className="cl-person-quotas">
-                                                                                                    {personCells.map(
-                                                                                                        (
-                                                                                                            cell
-                                                                                                        ) => {
-                                                                                                            const qTone =
-                                                                                                                p.decision ===
-                                                                                                                    "exclude"
-                                                                                                                    ? "gray"
-                                                                                                                    : personQuotaWarn ||
-                                                                                                                        cell.complete -
-                                                                                                                            1 <
-                                                                                                                            cell.target
-                                                                                                                        ? "orange"
-                                                                                                                        : "green";
-                                                                                                            const chipTooltip = [
-                                                                                                                `${cell.label} (완료 ${cell.complete} · 목표 ${cell.target})`,
-                                                                                                                personQuotaWarn || null,
-                                                                                                                "누르면 이 쿼터 칸 응답자만 봅니다",
-                                                                                                            ]
-                                                                                                                .filter(Boolean)
-                                                                                                                .join("\n");
-                                                                                                            return (
-                                                                                                                <button
-                                                                                                                    key={
-                                                                                                                        cell.key
-                                                                                                                    }
-                                                                                                                    type="button"
-                                                                                                                    className={`cl-quota-cell-chip is-${qTone}`}
-                                                                                                                    onClick={() => {
-                                                                                                                        const isSame =
-                                                                                                                            quotaFilterKey ===
-                                                                                                                            cell.key;
-                                                                                                                        setQuotaFilterKey(
-                                                                                                                            isSame
-                                                                                                                                ? ""
-                                                                                                                                : cell.key
-                                                                                                                        );
-                                                                                                                        if (!isSame) {
-                                                                                                                            setListSubTab(
-                                                                                                                                "all"
-                                                                                                                            );
-                                                                                                                        }
-                                                                                                                    }}
-                                                                                                                    title={chipTooltip}
-                                                                                                                >
-                                                                                                                    <span className="cl-qchip-title">
-                                                                                                                        {
-                                                                                                                            cell.label
-                                                                                                                        }
-                                                                                                                    </span>
-                                                                                                                    <span className="cl-qchip-nums">
-                                                                                                                        {
-                                                                                                                            cell.complete
-                                                                                                                        }
-                                                                                                                        /
-                                                                                                                        {
-                                                                                                                            cell.target
-                                                                                                                        }
-                                                                                                                    </span>
-                                                                                                                </button>
-                                                                                                            );
-                                                                                                        }
-                                                                                                    )}
-                                                                                                </div>
-                                                                                            )}
-                                                                                        </td>
-                                                                                    )}
-
-                                                                                    <td className="cl-col-ded">
-                                                                                        {dedChips.length ===
-                                                                                            0 ? (
-                                                                                            <span className="cl-muted-dash">
-                                                                                                —
-                                                                                            </span>
-                                                                                        ) : (
-                                                                                            <div className="cl-ded-chips">
-                                                                                                {dedChips.map(
-                                                                                                    (d) => (
-                                                                                                        <span
-                                                                                                            key={
-                                                                                                                d.key
+                                                                                            <td className="cl-col-chk">
+                                                                                                <button
+                                                                                                    type="button"
+                                                                                                    role="checkbox"
+                                                                                                    aria-checked={
+                                                                                                        isChecked
+                                                                                                    }
+                                                                                                    className={`cl-checkbox ${isChecked
+                                                                                                        ? "is-checked"
+                                                                                                        : ""
+                                                                                                        }`}
+                                                                                                    onClick={() =>
+                                                                                                        toggleSelectPid(
+                                                                                                            pidStr
+                                                                                                        )
+                                                                                                    }
+                                                                                                    aria-label={`PID ${pidStr} 선택`}
+                                                                                                >
+                                                                                                    {isChecked && (
+                                                                                                        <Check
+                                                                                                            size={
+                                                                                                                12
                                                                                                             }
-                                                                                                            className="cl-ded-chip"
-                                                                                                        >
-                                                                                                            <span className="cl-ded-name">
-                                                                                                                {d.name}
-                                                                                                            </span>
-                                                                                                            <strong className="cl-ded-pts">
-                                                                                                                -{d.ded}점
-                                                                                                            </strong>
-                                                                                                        </span>
-                                                                                                    )
-                                                                                                )}
-                                                                                            </div>
-                                                                                        )}
-                                                                                    </td>
+                                                                                                            strokeWidth={
+                                                                                                                3
+                                                                                                            }
+                                                                                                        />
+                                                                                                    )}
+                                                                                                </button>
+                                                                                            </td>
 
-                                                                                    {showDecisionCol && (
-                                                                                        <td className="cl-col-decision">
-                                                                                            <div className="cl-decision-cell">
-                                                                                                <div className="cl-decision-main">
+                                                                                            <td className="cl-col-pid">
+                                                                                                <button
+                                                                                                    type="button"
+                                                                                                    className={`cl-pid-link ${isActiveDetail
+                                                                                                            ? "is-active"
+                                                                                                            : ""
+                                                                                                        }`}
+                                                                                                    onClick={() =>
+                                                                                                        openDetailDrawer(
+                                                                                                            pidStr
+                                                                                                        )
+                                                                                                    }
+                                                                                                    title="클릭하여 우측 상세 감점 사유 보기"
+                                                                                                >
+                                                                                                    <span>{pidStr}</span>
+                                                                                                    <ChevronRight size={13} className="cl-pid-arrow" />
+                                                                                                </button>
+                                                                                            </td>
+
+                                                                                            <td className="cl-col-verdict">
+                                                                                                <div className="cl-verdict-badges">
                                                                                                     <span
-                                                                                                        className={`cl-decision-pill ${p.decision ===
-                                                                                                            "exclude"
-                                                                                                            ? "is-exclude"
-                                                                                                            : p.decision ===
-                                                                                                                "keep"
-                                                                                                                ? "is-keep"
-                                                                                                                : "is-pending"
-                                                                                                            }`}
+                                                                                                        className={`cl-verdict-pill is-${verdictTone}`}
                                                                                                     >
-                                                                                                        {getDecisionDisplayName(
-                                                                                                            p.decision,
-                                                                                                            p.decisionName
-                                                                                                        )}
+                                                                                                        {getVerdictDisplayName(
+                                                                                                            p
+                                                                                                        )}{" "}
+                                                                                                        ·{" "}
+                                                                                                        <strong>
+                                                                                                            {p.score}점
+                                                                                                        </strong>
                                                                                                     </span>
-                                                                                                    {!isSplitOpen &&
-                                                                                                        p.decision ===
-                                                                                                            "exclude" &&
-                                                                                                        (p.stateCodeName ||
-                                                                                                            p.code) && (
-                                                                                                            <span className="cl-decision-code-meta">
-                                                                                                                {p.stateCodeName ||
-                                                                                                                    p.code}
+                                                                                                    {profaneCount >
+                                                                                                        0 && (
+                                                                                                            <span
+                                                                                                                className="cl-profane-badge"
+                                                                                                                title={
+                                                                                                                    profaneTitle
+                                                                                                                }
+                                                                                                            >
+                                                                                                                비속어{" "}
+                                                                                                                {
+                                                                                                                    profaneCount
+                                                                                                                }
+                                                                                                            </span>
+                                                                                                        )}
+                                                                                                    {Number(
+                                                                                                        p.flags
+                                                                                                    ) > 0 && (
+                                                                                                            <span className="cl-flags-text">
+                                                                                                                데이터 오류{" "}
+                                                                                                                {
+                                                                                                                    p.flags
+                                                                                                                }
+                                                                                                                건
                                                                                                             </span>
                                                                                                         )}
                                                                                                 </div>
-                                                                                                {!isSplitOpen &&
-                                                                                                    p.notCaughtNow && (
-                                                                                                        <div className="cl-not-caught-sub">
-                                                                                                            지금 기준으로는 걸리지 않는 사람입니다
+                                                                                            </td>
+
+                                                                                            {hasQuotaCells && (
+                                                                                                <td className="cl-col-quota">
+                                                                                                    {personCells.length ===
+                                                                                                        0 ? (
+                                                                                                        personQuotaWarn ? (
+                                                                                                            <span
+                                                                                                                className="cl-quota-warn-pill"
+                                                                                                                title={personQuotaWarn}
+                                                                                                            >
+                                                                                                                {personQuotaWarn}
+                                                                                                            </span>
+                                                                                                        ) : (
+                                                                                                            <span
+                                                                                                                className="cl-muted-dash"
+                                                                                                                title="칸 정보 없음"
+                                                                                                            >
+                                                                                                                —
+                                                                                                            </span>
+                                                                                                        )
+                                                                                                    ) : (
+                                                                                                        <div className="cl-person-quotas">
+                                                                                                            {personCells.map(
+                                                                                                                (
+                                                                                                                    cell
+                                                                                                                ) => {
+                                                                                                                    const qTone =
+                                                                                                                        p.decision ===
+                                                                                                                            "exclude"
+                                                                                                                            ? "gray"
+                                                                                                                            : personQuotaWarn ||
+                                                                                                                                cell.complete -
+                                                                                                                                1 <
+                                                                                                                                cell.target
+                                                                                                                                ? "orange"
+                                                                                                                                : "green";
+                                                                                                                    const chipTooltip = [
+                                                                                                                        `${cell.label} (완료 ${cell.complete} · 목표 ${cell.target})`,
+                                                                                                                        personQuotaWarn || null,
+                                                                                                                        "누르면 이 쿼터 칸 응답자만 봅니다",
+                                                                                                                    ]
+                                                                                                                        .filter(Boolean)
+                                                                                                                        .join("\n");
+                                                                                                                    return (
+                                                                                                                        <button
+                                                                                                                            key={
+                                                                                                                                cell.key
+                                                                                                                            }
+                                                                                                                            type="button"
+                                                                                                                            className={`cl-quota-cell-chip is-${qTone}`}
+                                                                                                                            onClick={() => {
+                                                                                                                                const isSame =
+                                                                                                                                    quotaFilterKey ===
+                                                                                                                                    cell.key;
+                                                                                                                                setQuotaFilterKey(
+                                                                                                                                    isSame
+                                                                                                                                        ? ""
+                                                                                                                                        : cell.key
+                                                                                                                                );
+                                                                                                                                if (!isSame) {
+                                                                                                                                    setListSubTab(
+                                                                                                                                        "all"
+                                                                                                                                    );
+                                                                                                                                }
+                                                                                                                            }}
+                                                                                                                            title={chipTooltip}
+                                                                                                                        >
+                                                                                                                            <span className="cl-qchip-title">
+                                                                                                                                {
+                                                                                                                                    cell.label
+                                                                                                                                }
+                                                                                                                            </span>
+                                                                                                                            <span className="cl-qchip-nums">
+                                                                                                                                {
+                                                                                                                                    cell.complete
+                                                                                                                                }
+                                                                                                                                /
+                                                                                                                                {
+                                                                                                                                    cell.target
+                                                                                                                                }
+                                                                                                                            </span>
+                                                                                                                        </button>
+                                                                                                                    );
+                                                                                                                }
+                                                                                                            )}
                                                                                                         </div>
                                                                                                     )}
-                                                                                            </div>
-                                                                                        </td>
-                                                                                    )}
+                                                                                                </td>
+                                                                                            )}
 
-                                                                                    {showQuickCol && (
-                                                                                        <td className="cl-col-quick">
-                                                                                            <div className="cl-row-quick-btns">
-                                                                                                <button
-                                                                                                    type="button"
-                                                                                                    className={`cl-row-qbtn is-exclude ${p.decision === "exclude" ? "is-current" : ""
-                                                                                                        }`}
-                                                                                                    disabled={isDeciding}
-                                                                                                    onClick={() =>
-                                                                                                        requestDecision({
-                                                                                                            pids: [pidStr],
-                                                                                                            decision: "exclude",
-                                                                                                            code: "",
-                                                                                                        })
-                                                                                                    }
-                                                                                                >
-                                                                                                    {p.decision === "exclude" && (
-                                                                                                        <Check size={11} strokeWidth={2.8} />
-                                                                                                    )}
-                                                                                                    <span>제외</span>
-                                                                                                </button>
-                                                                                                <button
-                                                                                                    type="button"
-                                                                                                    className={`cl-row-qbtn is-keep ${p.decision === "keep" ? "is-current" : ""
-                                                                                                        }`}
-                                                                                                    disabled={isDeciding}
-                                                                                                    onClick={() =>
-                                                                                                        requestDecision({
-                                                                                                            pids: [pidStr],
-                                                                                                            decision: "keep",
-                                                                                                            code: "",
-                                                                                                        })
-                                                                                                    }
-                                                                                                >
-                                                                                                    {p.decision === "keep" && (
-                                                                                                        <Check size={11} strokeWidth={2.8} />
-                                                                                                    )}
-                                                                                                    <span>유지</span>
-                                                                                                </button>
-                                                                                            </div>
-                                                                                        </td>
-                                                                                    )}
-                                                                                </tr>
+                                                                                            <td className="cl-col-ded">
+                                                                                                {dedChips.length ===
+                                                                                                    0 ? (
+                                                                                                    <span className="cl-muted-dash">
+                                                                                                        —
+                                                                                                    </span>
+                                                                                                ) : (
+                                                                                                    <div className="cl-ded-chips">
+                                                                                                        {dedChips.map(
+                                                                                                            (d) => (
+                                                                                                                <span
+                                                                                                                    key={
+                                                                                                                        d.key
+                                                                                                                    }
+                                                                                                                    className="cl-ded-chip"
+                                                                                                                >
+                                                                                                                    <span className="cl-ded-name">
+                                                                                                                        {d.name}
+                                                                                                                    </span>
+                                                                                                                    <strong className="cl-ded-pts">
+                                                                                                                        -{d.ded}점
+                                                                                                                    </strong>
+                                                                                                                </span>
+                                                                                                            )
+                                                                                                        )}
+                                                                                                    </div>
+                                                                                                )}
+                                                                                            </td>
+
+                                                                                            {showDecisionCol && (
+                                                                                                <td className="cl-col-decision">
+                                                                                                    <div className="cl-decision-cell">
+                                                                                                        <div className="cl-decision-main">
+                                                                                                            <span
+                                                                                                                className={`cl-decision-pill ${p.decision ===
+                                                                                                                    "exclude"
+                                                                                                                    ? "is-exclude"
+                                                                                                                    : p.decision ===
+                                                                                                                        "keep"
+                                                                                                                        ? "is-keep"
+                                                                                                                        : "is-pending"
+                                                                                                                    }`}
+                                                                                                            >
+                                                                                                                {getDecisionDisplayName(
+                                                                                                                    p.decision,
+                                                                                                                    p.decisionName
+                                                                                                                )}
+                                                                                                            </span>
+                                                                                                            {!isSplitOpen &&
+                                                                                                                p.decision ===
+                                                                                                                "exclude" &&
+                                                                                                                (p.stateCodeName ||
+                                                                                                                    p.code) && (
+                                                                                                                    <span className="cl-decision-code-meta">
+                                                                                                                        {p.stateCodeName ||
+                                                                                                                            p.code}
+                                                                                                                    </span>
+                                                                                                                )}
+                                                                                                        </div>
+                                                                                                        {!isSplitOpen &&
+                                                                                                            p.notCaughtNow && (
+                                                                                                                <div className="cl-not-caught-sub">
+                                                                                                                    지금 기준으로는 걸리지 않는 사람입니다
+                                                                                                                </div>
+                                                                                                            )}
+                                                                                                    </div>
+                                                                                                </td>
+                                                                                            )}
+
+                                                                                            {showQuickCol && (
+                                                                                                <td className="cl-col-quick">
+                                                                                                    <div className="cl-row-quick-btns">
+                                                                                                        <button
+                                                                                                            type="button"
+                                                                                                            className={`cl-row-qbtn is-exclude ${p.decision === "exclude" ? "is-current" : ""
+                                                                                                                }`}
+                                                                                                            disabled={isDeciding}
+                                                                                                            onClick={() =>
+                                                                                                                requestDecision({
+                                                                                                                    pids: [pidStr],
+                                                                                                                    decision: "exclude",
+                                                                                                                    code: "",
+                                                                                                                })
+                                                                                                            }
+                                                                                                        >
+                                                                                                            {p.decision === "exclude" && (
+                                                                                                                <Check size={11} strokeWidth={2.8} />
+                                                                                                            )}
+                                                                                                            <span>제외</span>
+                                                                                                        </button>
+                                                                                                        <button
+                                                                                                            type="button"
+                                                                                                            className={`cl-row-qbtn is-keep ${p.decision === "keep" ? "is-current" : ""
+                                                                                                                }`}
+                                                                                                            disabled={isDeciding}
+                                                                                                            onClick={() =>
+                                                                                                                requestDecision({
+                                                                                                                    pids: [pidStr],
+                                                                                                                    decision: "keep",
+                                                                                                                    code: "",
+                                                                                                                })
+                                                                                                            }
+                                                                                                        >
+                                                                                                            {p.decision === "keep" && (
+                                                                                                                <Check size={11} strokeWidth={2.8} />
+                                                                                                            )}
+                                                                                                            <span>유지</span>
+                                                                                                        </button>
+                                                                                                    </div>
+                                                                                                </td>
+                                                                                            )}
+                                                                                        </tr>
+                                                                                    );
+                                                                                })
+                                                                            )}
+                                                                        </tbody>
+                                                                    </table>
+                                                                </div>
+                                                            </div>
+                                                        </div>
+
+                                                        {/* 사람을 골랐을 때 아래 일괄 결정 플로팅 액션 바 */}
+                                                        {selectedPids.length > 0 && (
+                                                            <div className="cl-bulk-bar-wrap">
+                                                                <div className="cl-bulk-bar">
+                                                                    <div className="cl-bulk-left">
+                                                                        <span className="cl-bulk-count-badge">
+                                                                            <Check size={13} strokeWidth={2.7} />
+                                                                            <span>{selectedPids.length}명 선택</span>
+                                                                        </span>
+                                                                        <button
+                                                                            type="button"
+                                                                            className="cl-bulk-clear"
+                                                                            onClick={() => setSelectedPids([])}
+                                                                        >
+                                                                            <X size={12.5} />
+                                                                            <span>선택 해제</span>
+                                                                        </button>
+                                                                    </div>
+
+                                                                    <div
+                                                                        className="cl-bulk-divider"
+                                                                        aria-hidden="true"
+                                                                    />
+
+                                                                    <div className="cl-bulk-actions">
+                                                                        {(() => {
+                                                                            const bulkOptions = [
+                                                                                {
+                                                                                    text: "코드: 자동(감점이 가장 큰 항목)",
+                                                                                    value: "",
+                                                                                },
+                                                                                ...stateCodes.map((sc) => ({
+                                                                                    text: `${sc.code} · ${sc.name}`,
+                                                                                    value: String(sc.code),
+                                                                                })),
+                                                                            ];
+                                                                            const selectedBulkOption =
+                                                                                bulkOptions.find(
+                                                                                    (opt) =>
+                                                                                        opt.value ===
+                                                                                        String(bulkCode ?? "")
+                                                                                ) || bulkOptions[0];
+                                                                            return (
+                                                                                <div className="cl-bulk-code-select">
+                                                                                    <DropDownList
+                                                                                        className="cl-kendo-dropdown"
+                                                                                        data={bulkOptions}
+                                                                                        textField="text"
+                                                                                        dataItemKey="value"
+                                                                                        value={selectedBulkOption}
+                                                                                        onChange={(e) =>
+                                                                                            setBulkCode(
+                                                                                                e.value?.value ?? ""
+                                                                                            )
+                                                                                        }
+                                                                                        disabled={isDeciding}
+                                                                                        aria-label="제외 코드 선택"
+                                                                                        popupSettings={{
+                                                                                            className:
+                                                                                                "cl-kendo-dropdown-popup",
+                                                                                        }}
+                                                                                        style={{
+                                                                                            width: "100%",
+                                                                                            height: "34px",
+                                                                                        }}
+                                                                                    />
+                                                                                </div>
                                                                             );
-                                                                        })
-                                                                    )}
-                                                                </tbody>
-                                                            </table>
-                                                        </div>
-                                                    </div>
-                                                </div>
-
-                                                {/* 사람을 골랐을 때 아래 일괄 결정 플로팅 액션 바 */}
-                                                {selectedPids.length > 0 && (
-                                                    <div className="cl-bulk-bar-wrap">
-                                                        <div className="cl-bulk-bar">
-                                                            <div className="cl-bulk-left">
-                                                                <span className="cl-bulk-count-badge">
-                                                                    <Check size={13} strokeWidth={2.7} />
-                                                                    <span>{selectedPids.length}명 선택</span>
-                                                                </span>
-                                                                <button
-                                                                    type="button"
-                                                                    className="cl-bulk-clear"
-                                                                    onClick={() => setSelectedPids([])}
-                                                                >
-                                                                    <X size={12.5} />
-                                                                    <span>선택 해제</span>
-                                                                </button>
+                                                                        })()}
+                                                                        <button
+                                                                            type="button"
+                                                                            className="cl-btn cl-btn-danger"
+                                                                            disabled={isDeciding}
+                                                                            onClick={() =>
+                                                                                requestDecision({
+                                                                                    pids: selectedPids,
+                                                                                    decision: "exclude",
+                                                                                    code: bulkCode,
+                                                                                })
+                                                                            }
+                                                                        >
+                                                                            제외
+                                                                        </button>
+                                                                        <button
+                                                                            type="button"
+                                                                            className="cl-btn cl-btn-keep"
+                                                                            disabled={isDeciding}
+                                                                            onClick={() =>
+                                                                                requestDecision({
+                                                                                    pids: selectedPids,
+                                                                                    decision: "keep",
+                                                                                    code: "",
+                                                                                })
+                                                                            }
+                                                                        >
+                                                                            유지
+                                                                        </button>
+                                                                    </div>
+                                                                </div>
                                                             </div>
-
-                                                            <div
-                                                                className="cl-bulk-divider"
-                                                                aria-hidden="true"
-                                                            />
-
-                                                            <div className="cl-bulk-actions">
-                                                                {(() => {
-                                                                    const bulkOptions = [
-                                                                        {
-                                                                            text: "코드: 자동(감점이 가장 큰 항목)",
-                                                                            value: "",
-                                                                        },
-                                                                        ...stateCodes.map((sc) => ({
-                                                                            text: `${sc.code} · ${sc.name}`,
-                                                                            value: String(sc.code),
-                                                                        })),
-                                                                    ];
-                                                                    const selectedBulkOption =
-                                                                        bulkOptions.find(
-                                                                            (opt) =>
-                                                                                opt.value ===
-                                                                                String(bulkCode ?? "")
-                                                                        ) || bulkOptions[0];
-                                                                    return (
-                                                                        <div className="cl-bulk-code-select">
-                                                                            <DropDownList
-                                                                                className="cl-kendo-dropdown"
-                                                                                data={bulkOptions}
-                                                                                textField="text"
-                                                                                dataItemKey="value"
-                                                                                value={selectedBulkOption}
-                                                                                onChange={(e) =>
-                                                                                    setBulkCode(
-                                                                                        e.value?.value ?? ""
-                                                                                    )
-                                                                                }
-                                                                                disabled={isDeciding}
-                                                                                aria-label="제외 코드 선택"
-                                                                                popupSettings={{
-                                                                                    className:
-                                                                                        "cl-kendo-dropdown-popup",
-                                                                                }}
-                                                                                style={{
-                                                                                    width: "100%",
-                                                                                    height: "34px",
-                                                                                }}
-                                                                            />
-                                                                        </div>
-                                                                    );
-                                                                })()}
-                                                                <button
-                                                                    type="button"
-                                                                    className="cl-btn cl-btn-danger"
-                                                                    disabled={isDeciding}
-                                                                    onClick={() =>
-                                                                        requestDecision({
-                                                                            pids: selectedPids,
-                                                                            decision: "exclude",
-                                                                            code: bulkCode,
-                                                                        })
-                                                                    }
-                                                                >
-                                                                    제외
-                                                                </button>
-                                                                <button
-                                                                    type="button"
-                                                                    className="cl-btn cl-btn-keep"
-                                                                    disabled={isDeciding}
-                                                                    onClick={() =>
-                                                                        requestDecision({
-                                                                            pids: selectedPids,
-                                                                            decision: "keep",
-                                                                            code: "",
-                                                                        })
-                                                                    }
-                                                                >
-                                                                    유지
-                                                                </button>
-                                                            </div>
-                                                        </div>
-                                                    </div>
-                                                )}
+                                                        )}
                                                     </div>
 
                                                     {/* 우측 인라인 상세 사유 · 판정 패널 (창 분리/딤 오버레이 없이 나란히 표시) */}

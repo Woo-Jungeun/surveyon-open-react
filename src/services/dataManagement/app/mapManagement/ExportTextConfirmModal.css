@@ -5,16 +5,20 @@
    - 다운로드 창(기본): 화이트 옵션 바 (좌측 제목·설명 — 우측 스위치)
    - 커스텀 다운로드 창(.is-compact): 형식 카드 안쪽 중첩 박스 없는 상단 구분선 행
    ======================================================== */
-/* 다운로드 창 하단 2열 옵션 바 (「AI 오픈 적용」 + 「데이터 클리닝」 나란히 배치) */
+/* 다운로드 창 하단 옵션 바 (둘 다 있을 때 2열 나란히 · 하나만 있을 때 1열 전체 폭) */
 .dm-export-toggles-grid {
     display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-columns: 1fr;
     gap: 10px;
     align-items: stretch;
 }
 
+.dm-export-toggles-grid.is-two-cols {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
 @media (max-width: 560px) {
-    .dm-export-toggles-grid {
+    .dm-export-toggles-grid.is-two-cols {
         grid-template-columns: 1fr;
     }
 }
