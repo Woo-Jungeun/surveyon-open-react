@@ -697,15 +697,15 @@ const Sidebar = ({
                         </div>
                     )}
 
-                    {/* 챗봇 아이콘 숨기기 토글 (하단 프로필 바로 위 고정 배치) */}
+                    {/* 챗봇 아이콘 표시 토글 (하단 프로필 바로 위 고정 배치 · 기본 ON) */}
                     <div className="sidebar-chatbot-toggle-wrap">
                         <button
                             type="button"
                             role="switch"
-                            aria-checked={isChatbotHidden}
-                            className={`sidebar-chatbot-toggle-row ${isChatbotHidden ? "active" : ""}`}
+                            aria-checked={!isChatbotHidden}
+                            className={`sidebar-chatbot-toggle-row ${!isChatbotHidden ? "active" : ""}`}
                             onClick={handleToggleChatbotHidden}
-                            title={isCollapsed ? (isChatbotHidden ? "챗봇 아이콘 표시하기" : "챗봇 아이콘 숨기기") : undefined}
+                            title={isCollapsed ? (isChatbotHidden ? "챗봇 아이콘 켜기" : "챗봇 아이콘 끄기") : undefined}
                         >
                             <span className="sidebar-chatbot-left">
                                 <svg
@@ -726,11 +726,11 @@ const Sidebar = ({
                                     {isChatbotHidden && <line x1="3" y1="3" x2="21" y2="21" />}
                                 </svg>
                                 {!isCollapsed && (
-                                    <span className="sidebar-chatbot-label">챗봇 아이콘 숨기기</span>
+                                    <span className="sidebar-chatbot-label">챗봇 아이콘</span>
                                 )}
                             </span>
                             {!isCollapsed && (
-                                <span className={`sidebar-chatbot-switch ${isChatbotHidden ? "on" : ""}`}>
+                                <span className={`sidebar-chatbot-switch ${!isChatbotHidden ? "on" : ""}`}>
                                     <span className="sidebar-chatbot-knob" />
                                 </span>
                             )}
