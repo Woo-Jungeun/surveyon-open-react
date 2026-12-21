@@ -7,6 +7,7 @@ import React, {
     useRef,
     useState,
 } from "react";
+import { createPortal } from "react-dom";
 import { useSelector } from "react-redux";
 import { modalContext } from "@/components/common/Modal.jsx";
 import DataHeader from "@/services/dataStatus/components/DataHeader";
@@ -20,6 +21,7 @@ import {
     ChevronDown,
     FileSpreadsheet,
     HelpCircle,
+    Info,
     Loader2,
     RotateCcw,
     Trash2,
@@ -67,6 +69,39 @@ function formatPidPreview(pids) {
     const head = pids.slice(0, 8).join(", ");
     const rest = pids.length - 8;
     return rest > 0 ? `${head} 외 ${rest}명` : head;
+}
+
+/**
+ * 서버 검사 결과 message(여러 줄: 결론 — 안내 / 많이 바뀐 변수 / 변경 불가 PID 사유 / 반영 안 되는 칸)를
+ * 좌측 1줄 핵심 제목(shortTitle)과 마우스오버 팝업용 상세 줄(leadNote + detailLines)로 분리
+ */
+function parseResultHeadline(rawText) {
+    const raw = String(rawText || "").trim();
+    if (!raw) {
+        return { shortTitle: "검사 결과", leadNote: "", detailLines: [] };
+    }
+    const lines = raw
+        .split(/\r?\n/)
+        .map((l) => l.trim())
+        .filter(Boolean);
+
+    const firstLine = lines[0] || raw;
+    const restLines = lines.slice(1);
+
+    const dashMatch = firstLine.match(/^(.+?)\s*[—–]\s*(.+)$/);
+    if (dashMatch) {
+        return {
+            shortTitle: dashMatch[1].trim(),
+            leadNote: dashMatch[2].trim(),
+            detailLines: restLines,
+        };
+    }
+
+    return {
+        shortTitle: firstLine,
+        leadNote: "",
+        detailLines: restLines,
+    };
 }
 
 /**
@@ -186,9 +221,10 @@ const DataCleaningPage = () => {
         error: "",
     });
 
-    // 검사 결과 보조 UI 상태 (변수 클릭 필터 + 좁은 화면 자세히 펼침 토글)
+    // 검사 결과 보조 UI 상태 (변수 클릭 필터 + 하단 상세 표 탭 + 좁은 화면 자세히 펼침 토글)
     const [allowUnknownCodes, setAllowUnknownCodes] = useState(false);
     const [selectedVarFilter, setSelectedVarFilter] = useState("");
+    const [detailTableTab, setDetailTableTab] = useState("changes"); // "changes" | "lost"
     const [visibleChangeCount, setVisibleChangeCount] = useState(
         INITIAL_CHANGES_LIMIT
     );
@@ -204,6 +240,77 @@ const DataCleaningPage = () => {
     // 우측 상단 「처음이세요?」 도움말 팝오버
     const [introOpen, setIntroOpen] = useState(false);
     const introRef = useRef(null);
+
+    // 좌측 검사 결론 옆 「상세 요약」 마우스오버/클릭 말풍선 팝업 (Portal 기반이라 부모 overflow에 안 잘림)
+    const [summaryHovered, setSummaryHovered] = useState(false);
+    const [summaryPinned, setSummaryPinned] = useState(false);
+    const [summaryPos, setSummaryPos] = useState(null);
+    const summaryChipRef = useRef(null);
+    const summaryPopoverRef = useRef(null);
+    const summaryHoverTimerRef = useRef(null);
+    const isSummaryPopoverOpen = summaryHovered || summaryPinned;
+
+    const updateSummaryPopoverPos = useCallback(() => {
+        const el = summaryChipRef.current;
+        if (!el) return;
+        const rect = el.getBoundingClientRect();
+        const maxPopoverWidth = Math.min(460, window.innerWidth - 24);
+        const left = Math.max(
+            12,
+            Math.min(rect.left, window.innerWidth - maxPopoverWidth - 12)
+        );
+        const arrowLeft = Math.max(
+            18,
+            Math.min(
+                maxPopoverWidth - 24,
+                rect.left + rect.width / 2 - left - 5
+            )
+        );
+        setSummaryPos({
+            top: rect.bottom + 9,
+            left,
+            arrowLeft,
+            maxWidth: maxPopoverWidth,
+        });
+    }, []);
+
+    useEffect(() => {
+        if (!isSummaryPopoverOpen) return undefined;
+        updateSummaryPopoverPos();
+        const onReposition = () => updateSummaryPopoverPos();
+        window.addEventListener("resize", onReposition);
+        window.addEventListener("scroll", onReposition, true);
+        return () => {
+            window.removeEventListener("resize", onReposition);
+            window.removeEventListener("scroll", onReposition, true);
+        };
+    }, [isSummaryPopoverOpen, updateSummaryPopoverPos]);
+
+    useEffect(() => {
+        if (!summaryPinned) return undefined;
+        const handleOutsideSummary = (e) => {
+            if (
+                summaryChipRef.current?.contains(e.target) ||
+                summaryPopoverRef.current?.contains(e.target)
+            ) {
+                return;
+            }
+            setSummaryPinned(false);
+            setSummaryHovered(false);
+        };
+        const handleEscSummary = (e) => {
+            if (e.key === "Escape") {
+                setSummaryPinned(false);
+                setSummaryHovered(false);
+            }
+        };
+        document.addEventListener("mousedown", handleOutsideSummary);
+        document.addEventListener("keydown", handleEscSummary);
+        return () => {
+            document.removeEventListener("mousedown", handleOutsideSummary);
+            document.removeEventListener("keydown", handleEscSummary);
+        };
+    }, [summaryPinned]);
 
     // 도움말 바깥 클릭 닫기
     useEffect(() => {
@@ -230,6 +337,7 @@ const DataCleaningPage = () => {
     // 언마운트 시 진행 중인 요청 정리
     useEffect(() => {
         return () => {
+            clearTimeout(summaryHoverTimerRef.current);
             statusAbortRef.current?.abort?.();
             validateAbortRef.current?.abort?.();
         };
@@ -283,8 +391,11 @@ const DataCleaningPage = () => {
         });
         setAllowUnknownCodes(false);
         setSelectedVarFilter("");
+        setDetailTableTab("changes");
         setVisibleChangeCount(INITIAL_CHANGES_LIMIT);
         setMobileDetailOpen(false);
+        setSummaryHovered(false);
+        setSummaryPinned(false);
         setRevertPidInput("");
 
         loadStatus();
@@ -330,8 +441,11 @@ const DataCleaningPage = () => {
 
         setAllowUnknownCodes(false);
         setSelectedVarFilter("");
+        setDetailTableTab("changes");
         setVisibleChangeCount(INITIAL_CHANGES_LIMIT);
         setMobileDetailOpen(false);
+        setSummaryHovered(false);
+        setSummaryPinned(false);
 
         setValidateState({
             loading: true,
@@ -406,8 +520,11 @@ const DataCleaningPage = () => {
         });
         setAllowUnknownCodes(false);
         setSelectedVarFilter("");
+        setDetailTableTab("changes");
         setVisibleChangeCount(INITIAL_CHANGES_LIMIT);
         setMobileDetailOpen(false);
+        setSummaryHovered(false);
+        setSummaryPinned(false);
     };
 
     /**
@@ -439,8 +556,11 @@ const DataCleaningPage = () => {
                 });
                 setAllowUnknownCodes(false);
                 setSelectedVarFilter("");
+                setDetailTableTab("changes");
                 setVisibleChangeCount(INITIAL_CHANGES_LIMIT);
                 setMobileDetailOpen(false);
+                setSummaryHovered(false);
+                setSummaryPinned(false);
 
                 modal?.showAlert("확정했습니다", res.message);
                 loadStatus();
@@ -454,6 +574,7 @@ const DataCleaningPage = () => {
                     setAllowUnknownCodes(false);
                 }
                 setSelectedVarFilter("");
+                setDetailTableTab("changes");
                 setVisibleChangeCount(INITIAL_CHANGES_LIMIT);
                 setMobileDetailOpen(
                     Number(nextCheck?.lost?.people ?? 0) > 0
@@ -599,12 +720,33 @@ const DataCleaningPage = () => {
     const isFileRejected = Boolean(rj?.fileError);
     const uploadedFileName = rj?.fileName || validateState.fileName || "";
 
+    const parsedHeadline = useMemo(() => {
+        const rawMsg = isFileRejected
+            ? rj?.fileError || validateState.message || ""
+            : validateState.message || rj?.message || "";
+        return parseResultHeadline(rawMsg);
+    }, [isFileRejected, rj?.fileError, rj?.message, validateState.message]);
+
+    const hasHeadlinePopover =
+        Boolean(parsedHeadline.leadNote) ||
+        parsedHeadline.detailLines.length > 0;
+
     const fileLabelMeta = useMemo(() => {
-        if (!rj) return "";
+        if (!rj && !uploadedFileName) return "";
         const parts = [];
-        const lbl = rj.label;
+        if (uploadedFileName) {
+            parts.push(String(uploadedFileName));
+        }
+        const lbl = rj?.label;
         if (lbl && typeof lbl === "object") {
-            if (lbl.pn) parts.push(String(lbl.pn));
+            if (
+                lbl.pn &&
+                !String(uploadedFileName || "")
+                    .toLowerCase()
+                    .startsWith(`${String(lbl.pn).toLowerCase()}_`)
+            ) {
+                parts.push(String(lbl.pn));
+            }
             if (typeof lbl.aiOn === "boolean") {
                 parts.push(lbl.aiOn ? "AI 오픈 적용" : "AI 오픈 미적용");
             }
@@ -618,7 +760,7 @@ const DataCleaningPage = () => {
             }
         }
         return parts.join(" · ");
-    }, [rj]);
+    }, [rj, uploadedFileName]);
 
     const changedPeople = Number(rj?.counts?.changedPeople ?? 0);
     const changedCells = Number(rj?.counts?.changedCells ?? 0);
@@ -782,24 +924,25 @@ const DataCleaningPage = () => {
                             >
                                 고친 SAV 올리기
                             </button>
-                            {!isInitialUploadView && uploadedFileName && (
-                                <>
-                                    <span
-                                        className="dc-tab-file-divider"
-                                        aria-hidden="true"
-                                    />
-                                    <span
-                                        className="dc-file-chip is-in-tabbar"
-                                        title={`현재 검사 파일: ${uploadedFileName}`}
-                                    >
-                                        <FileSpreadsheet size={13} />
-                                        <span>{uploadedFileName}</span>
-                                    </span>
-                                </>
-                            )}
                         </div>
 
                         <div className="dc-tabs-right">
+                            {currentPn &&
+                                !statusError &&
+                                statusData?.exists &&
+                                statusData?.message && (
+                                    <div
+                                        className="dc-tabbar-status"
+                                        title={statusData.message}
+                                    >
+                                        <CheckCircle2
+                                            size={13.5}
+                                            className="dc-tabbar-status-icon"
+                                        />
+                                        <span>{statusData.message}</span>
+                                    </div>
+                                )}
+
                             <div className="dc-intro-wrap" ref={introRef}>
                                 <button
                                     type="button"
@@ -872,60 +1015,33 @@ const DataCleaningPage = () => {
                         </div>
                     ) : (
                         <div className="dc-body">
-                            {/* ① 맨 위 상태 한 줄 (/datacleaning/status — 저장된 내역이 있거나 오류일 때만 노출) */}
-                            {(statusError || statusData?.exists) && (
-                                <div
-                                    className={`dc-status-bar ${statusError ? "is-error" : "is-exists"
-                                        }`}
-                                >
+                            {/* ① 상태 조회 오류 시에만 상단 재시도 배너 노출 (정상 저장 상태 한 줄은 상단 탭 바 우측에 표시) */}
+                            {statusError && (
+                                <div className="dc-status-bar is-error">
                                     <div className="dc-status-left">
-                                        {statusError ? (
-                                            <>
-                                                <AlertCircle
-                                                    size={15}
-                                                    className="dc-status-err-icon"
-                                                />
-                                                <span className="dc-status-msg is-err">
-                                                    {statusError}
-                                                </span>
-                                                <button
-                                                    type="button"
-                                                    className="dc-status-retry-btn"
-                                                    onClick={loadStatus}
-                                                    disabled={statusLoading}
-                                                >
-                                                    <RotateCcw
-                                                        size={12}
-                                                        className={
-                                                            statusLoading
-                                                                ? "dc-spin"
-                                                                : ""
-                                                        }
-                                                    />
-                                                    <span>다시 확인</span>
-                                                </button>
-                                            </>
-                                        ) : (
-                                            <>
-                                                <span
-                                                    className="dc-status-dot is-green"
-                                                    aria-hidden="true"
-                                                />
-                                                <span className="dc-status-msg">
-                                                    {statusData?.message}
-                                                </span>
-                                                <span
-                                                    className={`dc-bake-badge ${statusData.needsBake
-                                                            ? "is-warn"
-                                                            : "is-ok"
-                                                        }`}
-                                                >
-                                                    {statusData.needsBake
-                                                        ? "SRT이관 필요"
-                                                        : "SRT 반영됨"}
-                                                </span>
-                                            </>
-                                        )}
+                                        <AlertCircle
+                                            size={15}
+                                            className="dc-status-err-icon"
+                                        />
+                                        <span className="dc-status-msg is-err">
+                                            {statusError}
+                                        </span>
+                                        <button
+                                            type="button"
+                                            className="dc-status-retry-btn"
+                                            onClick={loadStatus}
+                                            disabled={statusLoading}
+                                        >
+                                            <RotateCcw
+                                                size={12}
+                                                className={
+                                                    statusLoading
+                                                        ? "dc-spin"
+                                                        : ""
+                                                }
+                                            />
+                                            <span>다시 확인</span>
+                                        </button>
                                     </div>
                                 </div>
                             )}
@@ -1089,18 +1205,263 @@ const DataCleaningPage = () => {
                                     {/* ── 왼쪽 단: 결론 · 숫자 3개 · 주의/확인 상자 · [확정] [취소] (스크롤해도 상단 고정) ── */}
                                     <div className="dc-split-left">
                                         <div className="dc-split-head-block">
-                                            <h3
-                                                className={`dc-split-headline ${isFileRejected
-                                                    ? "is-rejected"
-                                                    : ""
-                                                    }`}
-                                            >
-                                                {isFileRejected
-                                                    ? rj.fileError
-                                                    : validateState.message ||
-                                                    rj.message ||
-                                                    "검사 결과"}
-                                            </h3>
+                                            <div className="dc-split-title-row">
+                                                <h3
+                                                    className={`dc-split-headline ${isFileRejected
+                                                        ? "is-rejected"
+                                                        : ""
+                                                        }`}
+                                                >
+                                                    {parsedHeadline.shortTitle}
+                                                </h3>
+
+                                                {hasHeadlinePopover && (
+                                                    <button
+                                                        ref={summaryChipRef}
+                                                        type="button"
+                                                        className={`dc-summary-info-chip ${isSummaryPopoverOpen
+                                                            ? "is-open"
+                                                            : ""
+                                                            }`}
+                                                        onMouseEnter={() => {
+                                                            clearTimeout(
+                                                                summaryHoverTimerRef.current
+                                                            );
+                                                            updateSummaryPopoverPos();
+                                                            setSummaryHovered(
+                                                                true
+                                                            );
+                                                        }}
+                                                        onMouseLeave={() => {
+                                                            clearTimeout(
+                                                                summaryHoverTimerRef.current
+                                                            );
+                                                            summaryHoverTimerRef.current =
+                                                                setTimeout(
+                                                                    () => {
+                                                                        setSummaryHovered(
+                                                                            false
+                                                                        );
+                                                                    },
+                                                                    150
+                                                                );
+                                                        }}
+                                                        onClick={() => {
+                                                            clearTimeout(
+                                                                summaryHoverTimerRef.current
+                                                            );
+                                                            updateSummaryPopoverPos();
+                                                            setSummaryPinned(
+                                                                (prev) => {
+                                                                    const next =
+                                                                        !prev;
+                                                                    if (!next) {
+                                                                        setSummaryHovered(
+                                                                            false
+                                                                        );
+                                                                    }
+                                                                    return next;
+                                                                }
+                                                            );
+                                                        }}
+                                                    >
+                                                        <Info size={13} />
+                                                        <span>상세 요약</span>
+                                                        <ChevronDown
+                                                            size={12.5}
+                                                            className={`dc-summary-chip-chev ${isSummaryPopoverOpen
+                                                                ? "is-rot"
+                                                                : ""
+                                                                }`}
+                                                        />
+                                                    </button>
+                                                )}
+                                            </div>
+
+                                            {isSummaryPopoverOpen &&
+                                                hasHeadlinePopover &&
+                                                summaryPos &&
+                                                typeof document !==
+                                                    "undefined" &&
+                                                createPortal(
+                                                    <div
+                                                        ref={summaryPopoverRef}
+                                                        className="dc-summary-popover"
+                                                        role="tooltip"
+                                                        style={{
+                                                            top: `${summaryPos.top}px`,
+                                                            left: `${summaryPos.left}px`,
+                                                            maxWidth: `${summaryPos.maxWidth}px`,
+                                                            "--dc-pop-arrow-left": `${summaryPos.arrowLeft}px`,
+                                                        }}
+                                                        onMouseEnter={() => {
+                                                            clearTimeout(
+                                                                summaryHoverTimerRef.current
+                                                            );
+                                                            setSummaryHovered(
+                                                                true
+                                                            );
+                                                        }}
+                                                        onMouseLeave={() => {
+                                                            clearTimeout(
+                                                                summaryHoverTimerRef.current
+                                                            );
+                                                            summaryHoverTimerRef.current =
+                                                                setTimeout(
+                                                                    () => {
+                                                                        setSummaryHovered(
+                                                                            false
+                                                                        );
+                                                                    },
+                                                                    150
+                                                                );
+                                                        }}
+                                                    >
+                                                        {parsedHeadline.leadNote && (
+                                                            <div className="dc-summary-pop-lead">
+                                                                {
+                                                                    parsedHeadline.leadNote
+                                                                }
+                                                            </div>
+                                                        )}
+
+                                                        {parsedHeadline
+                                                            .detailLines
+                                                            .length > 0 && (
+                                                            <div className="dc-summary-pop-list">
+                                                                {parsedHeadline.detailLines.map(
+                                                                    (
+                                                                        line,
+                                                                        idx
+                                                                    ) => {
+                                                                        if (
+                                                                            line.startsWith(
+                                                                                "·"
+                                                                            )
+                                                                        ) {
+                                                                            const cleanBullet =
+                                                                                line
+                                                                                    .replace(
+                                                                                        /^·\s*/,
+                                                                                        ""
+                                                                                    )
+                                                                                    .trim();
+                                                                            const lastDashIdx =
+                                                                                cleanBullet.lastIndexOf(
+                                                                                    " — "
+                                                                                );
+                                                                            return (
+                                                                                <div
+                                                                                    key={
+                                                                                        idx
+                                                                                    }
+                                                                                    className="dc-summary-pop-bullet"
+                                                                                >
+                                                                                    {lastDashIdx >
+                                                                                    0 ? (
+                                                                                        <>
+                                                                                            <span className="dc-pop-bullet-who">
+                                                                                                {cleanBullet.slice(
+                                                                                                    0,
+                                                                                                    lastDashIdx
+                                                                                                )}
+                                                                                            </span>
+                                                                                            <span className="dc-pop-bullet-why">
+                                                                                                {" — "}
+                                                                                                {cleanBullet.slice(
+                                                                                                    lastDashIdx +
+                                                                                                        3
+                                                                                                )}
+                                                                                            </span>
+                                                                                        </>
+                                                                                    ) : (
+                                                                                        <span className="dc-pop-bullet-who">
+                                                                                            {
+                                                                                                cleanBullet
+                                                                                            }
+                                                                                        </span>
+                                                                                    )}
+                                                                                </div>
+                                                                            );
+                                                                        }
+
+                                                                        const colonMatch =
+                                                                            line.match(
+                                                                                /^([^:：]+[:：])\s*(.+)$/
+                                                                            );
+                                                                        if (
+                                                                            colonMatch
+                                                                        ) {
+                                                                            return (
+                                                                                <div
+                                                                                    key={
+                                                                                        idx
+                                                                                    }
+                                                                                    className="dc-summary-pop-sec"
+                                                                                >
+                                                                                    <strong className="dc-pop-key">
+                                                                                        {
+                                                                                            colonMatch[1]
+                                                                                        }
+                                                                                    </strong>{" "}
+                                                                                    <span className="dc-pop-rest">
+                                                                                        {
+                                                                                            colonMatch[2]
+                                                                                        }
+                                                                                    </span>
+                                                                                </div>
+                                                                            );
+                                                                        }
+
+                                                                        const dashSecMatch =
+                                                                            line.match(
+                                                                                /^(.+?)\s*([—–]\s*.+)$/
+                                                                            );
+                                                                        if (
+                                                                            dashSecMatch
+                                                                        ) {
+                                                                            return (
+                                                                                <div
+                                                                                    key={
+                                                                                        idx
+                                                                                    }
+                                                                                    className="dc-summary-pop-sec"
+                                                                                >
+                                                                                    <strong className="dc-pop-key">
+                                                                                        {
+                                                                                            dashSecMatch[1]
+                                                                                        }
+                                                                                    </strong>{" "}
+                                                                                    <span className="dc-pop-sub">
+                                                                                        {
+                                                                                            dashSecMatch[2]
+                                                                                        }
+                                                                                    </span>
+                                                                                </div>
+                                                                            );
+                                                                        }
+
+                                                                        return (
+                                                                            <div
+                                                                                key={
+                                                                                    idx
+                                                                                }
+                                                                                className="dc-summary-pop-sec"
+                                                                            >
+                                                                                <strong className="dc-pop-key">
+                                                                                    {
+                                                                                        line
+                                                                                    }
+                                                                                </strong>
+                                                                            </div>
+                                                                        );
+                                                                    }
+                                                                )}
+                                                            </div>
+                                                        )}
+                                                    </div>,
+                                                    document.body
+                                                )}
 
                                             {fileLabelMeta && (
                                                 <div className="dc-headline-meta">
@@ -1126,7 +1487,10 @@ const DataCleaningPage = () => {
                                                     >
                                                         {changeablePeople.toLocaleString()}
                                                     </strong>
-                                                    <span className="dc-metric-sub">
+                                                    <span
+                                                        className="dc-metric-sub"
+                                                        title={`${changedCells.toLocaleString()}건 · 그대로 ${unchangedPeople.toLocaleString()}명`}
+                                                    >
                                                         {changedCells.toLocaleString()}
                                                         건 · 그대로{" "}
                                                         {unchangedPeople.toLocaleString()}
@@ -1175,7 +1539,7 @@ const DataCleaningPage = () => {
                                             </div>
                                         )}
 
-                                        {/* 반영 안 된 값(lost.people > 0) 빨간 한 줄 상시 노출 (우측 표가 이미 펼쳐져 있으므로 데스크톱 중복 이동 버튼 생략) */}
+                                        {/* 반영 안 된 값(lost.people > 0) 빨간 한 줄 상시 노출 */}
                                         {!isFileRejected && lostPeople > 0 && (
                                             <div className="dc-lost-alert-line">
                                                 <div className="dc-lost-alert-txt">
@@ -1191,17 +1555,22 @@ const DataCleaningPage = () => {
                                                         건
                                                     </span>
                                                 </div>
-                                                <button
-                                                    type="button"
-                                                    className="dc-lost-jump-pill dc-only-narrow"
-                                                    onClick={() =>
-                                                        setMobileDetailOpen(
-                                                            true
-                                                        )
-                                                    }
-                                                >
-                                                    <span>자세히</span>
-                                                </button>
+                                                {lostItems.length > 0 && (
+                                                    <button
+                                                        type="button"
+                                                        className="dc-lost-jump-pill"
+                                                        onClick={() => {
+                                                            setDetailTableTab(
+                                                                "lost"
+                                                            );
+                                                            setMobileDetailOpen(
+                                                                true
+                                                            );
+                                                        }}
+                                                    >
+                                                        <span>내역 보기</span>
+                                                    </button>
+                                                )}
                                             </div>
                                         )}
 
@@ -1220,9 +1589,9 @@ const DataCleaningPage = () => {
                                                         bodyClassName="dc-confirm-sgrid-body"
                                                         tableClassName="dc-confirm-mini-table"
                                                         colWidths={[
-                                                            "120px",
-                                                            "96px",
-                                                            "42px",
+                                                            "74px",
+                                                            "122px",
+                                                            "48px",
                                                             "46px",
                                                             null,
                                                         ]}
@@ -1273,17 +1642,32 @@ const DataCleaningPage = () => {
                                                                             )}
                                                                         </div>
                                                                     </td>
-                                                                    <td className="is-mono">
+                                                                    <td
+                                                                        className="is-mono"
+                                                                        title={formatCodeDisplay(
+                                                                            item.after
+                                                                        )}
+                                                                    >
                                                                         {formatCodeDisplay(
                                                                             item.after
                                                                         )}
                                                                     </td>
-                                                                    <td className="is-unknown-code">
+                                                                    <td
+                                                                        className="is-unknown-code"
+                                                                        title={formatCodeDisplay(
+                                                                            item.codes
+                                                                        )}
+                                                                    >
                                                                         {formatCodeDisplay(
                                                                             item.codes
                                                                         )}
                                                                     </td>
-                                                                    <td className="is-known-codes">
+                                                                    <td
+                                                                        className="is-known-codes"
+                                                                        title={formatCodeDisplay(
+                                                                            item.known
+                                                                        )}
+                                                                    >
                                                                         {formatCodeDisplay(
                                                                             item.known
                                                                         )}
@@ -1568,6 +1952,9 @@ const DataCleaningPage = () => {
                                                                                             : `${vName} — 클릭하면 해당 변수의 변경 내역만 봅니다`
                                                                                     }
                                                                                     onClick={() => {
+                                                                                        setDetailTableTab(
+                                                                                            "changes"
+                                                                                        );
                                                                                         setSelectedVarFilter(
                                                                                             (
                                                                                                 prev
@@ -1660,283 +2047,366 @@ const DataCleaningPage = () => {
                                                 </div>
                                             )}
 
-                                        {/* (C) 변경 내역 표 (클리닝 동일 #f8fafc 회색 고정 헤더 + 헤더 아래부터 본문만 스크롤) */}
+                                        {/* (C/D) 하단 단일 메인 그리드 영역 — 둘 다 있을 때는 탭 전환으로 외곽 스크롤 없이 항상 7~10행 확보 */}
                                         {!isFileRejected &&
-                                            rawChangeItems.length > 0 && (
-                                                <div
-                                                    className={`dc-right-section ${lostItems.length > 0
-                                                        ? "is-split-main"
-                                                        : "is-flex-single"
-                                                        }`}
-                                                >
-                                                    <div className="dc-sec-head has-filter-slot">
-                                                        <div className="dc-detail-title-group">
-                                                            <h4 className="dc-sec-title">
-                                                                변경 내역
-                                                            </h4>
-                                                            <span className="dc-detail-pill">
-                                                                전체{" "}
-                                                                {totalChangeCount.toLocaleString()}
-                                                                건
-                                                            </span>
+                                            (rawChangeItems.length > 0 ||
+                                                lostItems.length > 0) &&
+                                            (() => {
+                                                const hasBothTables =
+                                                    rawChangeItems.length > 0 &&
+                                                    lostItems.length > 0;
+                                                const activeBottomTab =
+                                                    hasBothTables
+                                                        ? detailTableTab
+                                                        : rawChangeItems.length >
+                                                            0
+                                                            ? "changes"
+                                                            : "lost";
+
+                                                return (
+                                                    <div className="dc-right-section is-main-fill">
+                                                        <div className="dc-sec-head has-filter-slot">
+                                                            {hasBothTables ? (
+                                                                <div
+                                                                    className="dc-subtab-group"
+                                                                    role="tablist"
+                                                                >
+                                                                    <button
+                                                                        type="button"
+                                                                        role="tab"
+                                                                        aria-selected={
+                                                                            activeBottomTab ===
+                                                                            "changes"
+                                                                        }
+                                                                        className={`dc-subtab-btn ${activeBottomTab ===
+                                                                                "changes"
+                                                                                ? "is-active"
+                                                                                : ""
+                                                                            }`}
+                                                                        onClick={() =>
+                                                                            setDetailTableTab(
+                                                                                "changes"
+                                                                            )
+                                                                        }
+                                                                    >
+                                                                        <span>
+                                                                            변경 내역
+                                                                        </span>
+                                                                        <em className="dc-subtab-cnt">
+                                                                            {totalChangeCount.toLocaleString()}
+                                                                            건
+                                                                        </em>
+                                                                    </button>
+                                                                    <button
+                                                                        type="button"
+                                                                        role="tab"
+                                                                        aria-selected={
+                                                                            activeBottomTab ===
+                                                                            "lost"
+                                                                        }
+                                                                        className={`dc-subtab-btn is-rose-tab ${activeBottomTab ===
+                                                                                "lost"
+                                                                                ? "is-active"
+                                                                                : ""
+                                                                            }`}
+                                                                        onClick={() =>
+                                                                            setDetailTableTab(
+                                                                                "lost"
+                                                                            )
+                                                                        }
+                                                                    >
+                                                                        <span>
+                                                                            미반영 항목 및 사유
+                                                                        </span>
+                                                                        <em className="dc-subtab-cnt is-rose">
+                                                                            {lostItems.length.toLocaleString()}
+                                                                            건
+                                                                        </em>
+                                                                    </button>
+                                                                </div>
+                                                            ) : activeBottomTab ===
+                                                                "changes" ? (
+                                                                <div className="dc-detail-title-group">
+                                                                    <h4 className="dc-sec-title">
+                                                                        변경 내역
+                                                                    </h4>
+                                                                    <span className="dc-detail-pill">
+                                                                        전체{" "}
+                                                                        {totalChangeCount.toLocaleString()}
+                                                                        건
+                                                                    </span>
+                                                                </div>
+                                                            ) : (
+                                                                <div className="dc-detail-title-group">
+                                                                    <h4 className="dc-sec-title">
+                                                                        미반영 항목 및 사유
+                                                                    </h4>
+                                                                    <span className="dc-detail-pill is-rose">
+                                                                        {lostItems.length.toLocaleString()}
+                                                                        건
+                                                                    </span>
+                                                                </div>
+                                                            )}
+
+                                                            {activeBottomTab ===
+                                                                "changes" &&
+                                                                selectedVarFilter && (
+                                                                    <button
+                                                                        type="button"
+                                                                        className="dc-vfilter-chip"
+                                                                        onClick={() => {
+                                                                            setSelectedVarFilter(
+                                                                                ""
+                                                                            );
+                                                                            setVisibleChangeCount(
+                                                                                INITIAL_CHANGES_LIMIT
+                                                                            );
+                                                                        }}
+                                                                        title="클릭하여 변수 필터 해제"
+                                                                    >
+                                                                        <BarChart3
+                                                                            size={
+                                                                                13
+                                                                            }
+                                                                            className="dc-vfilter-icon"
+                                                                        />
+                                                                        <span className="dc-vfilter-label">
+                                                                            변수
+                                                                        </span>
+                                                                        <span
+                                                                            className="dc-vfilter-sep"
+                                                                            aria-hidden="true"
+                                                                        />
+                                                                        <strong className="dc-vfilter-val">
+                                                                            {
+                                                                                selectedVarFilter
+                                                                            }
+                                                                        </strong>
+                                                                        <span className="dc-vfilter-nums">
+                                                                            {filteredChanges.length.toLocaleString()}
+                                                                            건
+                                                                        </span>
+                                                                        <span
+                                                                            className="dc-vfilter-close"
+                                                                            aria-hidden="true"
+                                                                        >
+                                                                            <X
+                                                                                size={
+                                                                                    12.5
+                                                                                }
+                                                                                strokeWidth={
+                                                                                    2.3
+                                                                                }
+                                                                            />
+                                                                        </span>
+                                                                    </button>
+                                                                )}
                                                         </div>
 
-                                                        {selectedVarFilter && (
-                                                            <button
-                                                                type="button"
-                                                                className="dc-vfilter-chip"
-                                                                onClick={() => {
-                                                                    setSelectedVarFilter(
-                                                                        ""
-                                                                    );
-                                                                    setVisibleChangeCount(
-                                                                        INITIAL_CHANGES_LIMIT
-                                                                    );
-                                                                }}
-                                                                title="클릭하여 변수 필터 해제"
+                                                        {activeBottomTab ===
+                                                            "changes" ? (
+                                                            <DcSplitTable
+                                                                cardClassName="is-flex-card"
+                                                                colWidths={[
+                                                                    "120px",
+                                                                    "210px",
+                                                                    null,
+                                                                    null,
+                                                                ]}
+                                                                headers={[
+                                                                    "PID",
+                                                                    "변수",
+                                                                    "기존 값",
+                                                                    "변경 값",
+                                                                ]}
                                                             >
-                                                                <BarChart3
-                                                                    size={13}
-                                                                    className="dc-vfilter-icon"
-                                                                />
-                                                                <span className="dc-vfilter-label">
-                                                                    변수
-                                                                </span>
-                                                                <span
-                                                                    className="dc-vfilter-sep"
-                                                                    aria-hidden="true"
-                                                                />
-                                                                <strong className="dc-vfilter-val">
-                                                                    {
-                                                                        selectedVarFilter
-                                                                    }
-                                                                </strong>
-                                                                <span className="dc-vfilter-nums">
-                                                                    {filteredChanges.length.toLocaleString()}
-                                                                    건
-                                                                </span>
-                                                                <span
-                                                                    className="dc-vfilter-close"
-                                                                    aria-hidden="true"
-                                                                >
-                                                                    <X
-                                                                        size={
-                                                                            12.5
-                                                                        }
-                                                                        strokeWidth={
-                                                                            2.3
-                                                                        }
-                                                                    />
-                                                                </span>
-                                                            </button>
-                                                        )}
-                                                    </div>
-
-                                                    <DcSplitTable
-                                                        cardClassName="is-flex-card"
-                                                        colWidths={[
-                                                            "120px",
-                                                            "210px",
-                                                            null,
-                                                            null,
-                                                        ]}
-                                                        headers={[
-                                                            "PID",
-                                                            "변수",
-                                                            "기존 값",
-                                                            "변경 값",
-                                                        ]}
-                                                    >
-                                                        {visibleChanges.length ===
-                                                            0 ? (
-                                                            <tr>
-                                                                <td
-                                                                    colSpan={4}
-                                                                    className="dc-empty-td"
-                                                                >
-                                                                    선택한 변수({selectedVarFilter})의 변경 내역이 없습니다.
-                                                                </td>
-                                                            </tr>
+                                                                {visibleChanges.length ===
+                                                                    0 ? (
+                                                                    <tr>
+                                                                        <td
+                                                                            colSpan={
+                                                                                4
+                                                                            }
+                                                                            className="dc-empty-td"
+                                                                        >
+                                                                            선택한 변수(
+                                                                            {
+                                                                                selectedVarFilter
+                                                                            }
+                                                                            )의 변경 내역이 없습니다.
+                                                                        </td>
+                                                                    </tr>
+                                                                ) : (
+                                                                    <>
+                                                                        {visibleChanges.map(
+                                                                            (
+                                                                                ch,
+                                                                                idx
+                                                                            ) => {
+                                                                                const beforeDisplay =
+                                                                                    ch.beforeText ??
+                                                                                    ch.before;
+                                                                                const afterDisplay =
+                                                                                    ch.afterText ??
+                                                                                    ch.after;
+                                                                                return (
+                                                                                    <tr
+                                                                                        key={`${ch.pid}-${ch.variable}-${idx}`}
+                                                                                    >
+                                                                                        <td className="is-mono">
+                                                                                            {
+                                                                                                ch.pid
+                                                                                            }
+                                                                                        </td>
+                                                                                        <td>
+                                                                                            <div
+                                                                                                className="dc-var-cell"
+                                                                                                title={
+                                                                                                    ch.label
+                                                                                                        ? `${ch.variable} · ${ch.label}`
+                                                                                                        : ch.variable
+                                                                                                }
+                                                                                            >
+                                                                                                <strong>
+                                                                                                    {
+                                                                                                        ch.variable
+                                                                                                    }
+                                                                                                </strong>
+                                                                                                {ch.label && (
+                                                                                                    <span className="dc-var-sub">
+                                                                                                        {
+                                                                                                            ch.label
+                                                                                                        }
+                                                                                                    </span>
+                                                                                                )}
+                                                                                            </div>
+                                                                                        </td>
+                                                                                        <td className="dc-before-val">
+                                                                                            {beforeDisplay !==
+                                                                                                undefined &&
+                                                                                                beforeDisplay !==
+                                                                                                null &&
+                                                                                                String(
+                                                                                                    beforeDisplay
+                                                                                                ) !==
+                                                                                                ""
+                                                                                                ? String(
+                                                                                                    beforeDisplay
+                                                                                                )
+                                                                                                : "(빈칸)"}
+                                                                                        </td>
+                                                                                        <td className="dc-after-val">
+                                                                                            <strong>
+                                                                                                {afterDisplay !==
+                                                                                                    undefined &&
+                                                                                                    afterDisplay !==
+                                                                                                    null &&
+                                                                                                    String(
+                                                                                                        afterDisplay
+                                                                                                    ) !==
+                                                                                                    ""
+                                                                                                    ? String(
+                                                                                                        afterDisplay
+                                                                                                    )
+                                                                                                    : "(빈칸)"}
+                                                                                            </strong>
+                                                                                            {Number(
+                                                                                                ch.cells
+                                                                                            ) >
+                                                                                                1 && (
+                                                                                                    <span className="dc-cells-badge">
+                                                                                                        {
+                                                                                                            ch.cells
+                                                                                                        }
+                                                                                                        건
+                                                                                                    </span>
+                                                                                                )}
+                                                                                        </td>
+                                                                                    </tr>
+                                                                                );
+                                                                            }
+                                                                        )}
+                                                                        {filteredChanges.length >
+                                                                            visibleChangeCount && (
+                                                                                <tr className="dc-more-tr">
+                                                                                    <td
+                                                                                        colSpan={
+                                                                                            4
+                                                                                        }
+                                                                                        className="dc-more-td"
+                                                                                    >
+                                                                                        <button
+                                                                                            type="button"
+                                                                                            className="dc-more-btn"
+                                                                                            onClick={() =>
+                                                                                                setVisibleChangeCount(
+                                                                                                    (
+                                                                                                        prev
+                                                                                                    ) =>
+                                                                                                        prev +
+                                                                                                        100
+                                                                                                )
+                                                                                            }
+                                                                                        >
+                                                                                            더 보기 (
+                                                                                            {visibleChanges.length.toLocaleString()}{" "}
+                                                                                            /{" "}
+                                                                                            {filteredChanges.length.toLocaleString()}
+                                                                                            건 표시 중)
+                                                                                        </button>
+                                                                                    </td>
+                                                                                </tr>
+                                                                            )}
+                                                                    </>
+                                                                )}
+                                                            </DcSplitTable>
                                                         ) : (
-                                                            visibleChanges.map(
-                                                                (ch, idx) => {
-                                                                    const beforeDisplay =
-                                                                        ch.beforeText ??
-                                                                        ch.before;
-                                                                    const afterDisplay =
-                                                                        ch.afterText ??
-                                                                        ch.after;
-                                                                    return (
+                                                            <DcSplitTable
+                                                                cardClassName="is-flex-card"
+                                                                colWidths={[
+                                                                    "120px",
+                                                                    "150px",
+                                                                    null,
+                                                                ]}
+                                                                headers={[
+                                                                    "PID",
+                                                                    "변수",
+                                                                    "사유",
+                                                                ]}
+                                                            >
+                                                                {lostItems.map(
+                                                                    (
+                                                                        lt,
+                                                                        idx
+                                                                    ) => (
                                                                         <tr
-                                                                            key={`${ch.pid}-${ch.variable}-${idx}`}
+                                                                            key={`${lt.pid}-${lt.variable}-${idx}`}
                                                                         >
                                                                             <td className="is-mono">
                                                                                 {
-                                                                                    ch.pid
+                                                                                    lt.pid
                                                                                 }
                                                                             </td>
                                                                             <td>
-                                                                                <div
-                                                                                    className="dc-var-cell"
-                                                                                    title={
-                                                                                        ch.label
-                                                                                            ? `${ch.variable} · ${ch.label}`
-                                                                                            : ch.variable
-                                                                                    }
-                                                                                >
-                                                                                    <strong>
-                                                                                        {
-                                                                                            ch.variable
-                                                                                        }
-                                                                                    </strong>
-                                                                                    {ch.label && (
-                                                                                        <span className="dc-var-sub">
-                                                                                            {
-                                                                                                ch.label
-                                                                                            }
-                                                                                        </span>
-                                                                                    )}
-                                                                                </div>
-                                                                            </td>
-                                                                            <td className="dc-before-val">
-                                                                                {beforeDisplay !==
-                                                                                    undefined &&
-                                                                                    beforeDisplay !==
-                                                                                    null &&
-                                                                                    String(
-                                                                                        beforeDisplay
-                                                                                    ) !==
-                                                                                    ""
-                                                                                    ? String(
-                                                                                        beforeDisplay
-                                                                                    )
-                                                                                    : "(빈칸)"}
-                                                                            </td>
-                                                                            <td className="dc-after-val">
                                                                                 <strong>
-                                                                                    {afterDisplay !==
-                                                                                        undefined &&
-                                                                                        afterDisplay !==
-                                                                                        null &&
-                                                                                        String(
-                                                                                            afterDisplay
-                                                                                        ) !==
-                                                                                        ""
-                                                                                        ? String(
-                                                                                            afterDisplay
-                                                                                        )
-                                                                                        : "(빈칸)"}
+                                                                                    {
+                                                                                        lt.variable
+                                                                                    }
                                                                                 </strong>
-                                                                                {Number(
-                                                                                    ch.cells
-                                                                                ) >
-                                                                                    1 && (
-                                                                                        <span className="dc-cells-badge">
-                                                                                            {
-                                                                                                ch.cells
-                                                                                            }
-                                                                                            건
-                                                                                        </span>
-                                                                                    )}
+                                                                            </td>
+                                                                            <td>
+                                                                                {
+                                                                                    lt.reason
+                                                                                }
                                                                             </td>
                                                                         </tr>
-                                                                    );
-                                                                }
-                                                            )
+                                                                    )
+                                                                )}
+                                                            </DcSplitTable>
                                                         )}
-                                                    </DcSplitTable>
-
-                                                    {filteredChanges.length >
-                                                        visibleChangeCount && (
-                                                            <div className="dc-more-row">
-                                                                <button
-                                                                    type="button"
-                                                                    className="dc-more-btn"
-                                                                    onClick={() =>
-                                                                        setVisibleChangeCount(
-                                                                            (
-                                                                                prev
-                                                                            ) =>
-                                                                                prev +
-                                                                                100
-                                                                        )
-                                                                    }
-                                                                >
-                                                                    더 보기 (
-                                                                    {visibleChanges.length.toLocaleString()}{" "}
-                                                                    /{" "}
-                                                                    {filteredChanges.length.toLocaleString()}
-                                                                    건 표시 중)
-                                                                </button>
-                                                            </div>
-                                                        )}
-                                                </div>
-                                            )}
-
-                                        {/* (D) 미반영 항목 및 사유 표 (lost.items — 변경 내역과 균형 배분 + 헤더 아래부터 스크롤) */}
-                                        {!isFileRejected &&
-                                            lostItems.length > 0 && (
-                                                <div
-                                                    className={`dc-right-section ${rawChangeItems.length ===
-                                                        0
-                                                        ? "is-flex-single"
-                                                        : lostItems.length <=
-                                                            2
-                                                            ? "is-no-shrink"
-                                                            : "is-split-sub"
-                                                        }`}
-                                                >
-                                                    <div className="dc-sec-head">
-                                                        <div className="dc-detail-title-group">
-                                                            <h4 className="dc-sec-title">
-                                                                미반영 항목 및 사유
-                                                            </h4>
-                                                            <span className="dc-detail-pill">
-                                                                {lostItems.length.toLocaleString()}
-                                                                건
-                                                            </span>
-                                                        </div>
                                                     </div>
-
-                                                    <DcSplitTable
-                                                        cardClassName="is-flex-card"
-                                                        colWidths={[
-                                                            "120px",
-                                                            "140px",
-                                                            null,
-                                                        ]}
-                                                        headers={[
-                                                            "PID",
-                                                            "변수",
-                                                            "사유",
-                                                        ]}
-                                                    >
-                                                        {lostItems.map(
-                                                            (lt, idx) => (
-                                                                <tr
-                                                                    key={`${lt.pid}-${lt.variable}-${idx}`}
-                                                                >
-                                                                    <td className="is-mono">
-                                                                        {lt.pid}
-                                                                    </td>
-                                                                    <td>
-                                                                        <strong>
-                                                                            {
-                                                                                lt.variable
-                                                                            }
-                                                                        </strong>
-                                                                    </td>
-                                                                    <td>
-                                                                        {
-                                                                            lt.reason
-                                                                        }
-                                                                    </td>
-                                                                </tr>
-                                                            )
-                                                        )}
-                                                    </DcSplitTable>
-                                                </div>
-                                            )}
+                                                );
+                                            })()}
 
                                         {/* (E) 반영 제외 변수 (ignoredColumns — 1줄 인라인 배치로 세로 공간 절약) */}
                                         {!isFileRejected &&
