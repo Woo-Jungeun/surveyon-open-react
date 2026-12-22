@@ -8,8 +8,10 @@ document.addEventListener("mouseover", (e) => {
     // 기존 툴팁 제거
     document.querySelector(".floating-tooltip")?.remove();
   
-    // title|body 구조 분리
-    const [title, body] = tooltipText.split("|");
+    // title|body 구조 분리 (첫 번째 '|' 기준)
+    const sepIdx = tooltipText.indexOf("|");
+    const title = sepIdx >= 0 ? tooltipText.slice(0, sepIdx) : tooltipText;
+    const body = sepIdx >= 0 ? tooltipText.slice(sepIdx + 1) : "";
   
     // 새 툴팁 생성
     const tooltip = document.createElement("div");
@@ -51,7 +53,13 @@ document.addEventListener("mouseover", (e) => {
     tooltip.style.left = `${left}px`;
   });
   
-  document.addEventListener("mouseout", () => {
+  document.addEventListener("mouseout", (e) => {
+    if (e.target?.closest?.(".info-icon")) {
+      document.querySelector(".floating-tooltip")?.remove();
+    }
+  });
+
+  document.addEventListener("mousedown", () => {
     document.querySelector(".floating-tooltip")?.remove();
   });
   

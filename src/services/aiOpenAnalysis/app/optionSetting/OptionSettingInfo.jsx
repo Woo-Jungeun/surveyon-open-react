@@ -1222,7 +1222,7 @@ const OptionSettingInfo = forwardRef((props, ref) => {
                                             <div className="osa-speech-bubble align-right" role="tooltip">
                                                 <div className="osa-speech-title">번역/교정</div>
                                                 <div className="osa-speech-body">
-                                                    <b>외국어는 번역·교정</b>, <b>한국어는 오탈자 교정</b>을 자동으로 수행합니다.
+                                                    <b>외국어</b>는 설정한 결과 언어로 번역하고, <b>같은 언어(한국어 등)</b>는 오탈자·맞춤법만 교정해 클리닝 응답에 반영합니다.
                                                 </div>
                                             </div>
                                         </div>

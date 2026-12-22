@@ -71,7 +71,12 @@ const DropdownMenu = ({ label, items, isPrimary }) => {
                                 transition: 'all 0.2s ease',
                                 textAlign: 'left',
                                 fontWeight: '400',
-                                borderRadius: '4px'
+                                borderRadius: '4px',
+                                display: 'flex',
+                                alignItems: 'center',
+                                justifyContent: 'space-between',
+                                gap: '6px',
+                                whiteSpace: 'nowrap'
                             }}
                             onMouseOver={e => {
                                 e.currentTarget.style.background = '#fff7ed';
@@ -82,7 +87,15 @@ const DropdownMenu = ({ label, items, isPrimary }) => {
                                 e.currentTarget.style.color = '#475569';
                             }}
                         >
-                            {it.text}
+                            <span>{it.text}</span>
+                            {it.tooltip && (
+                                <span
+                                    className="info-icon"
+                                    style={{ width: '14px', height: '14px', marginLeft: '4px', flexShrink: 0 }}
+                                    onClick={(e) => e.stopPropagation()}
+                                    data-tooltip={it.tooltip}
+                                />
+                            )}
                         </div>
                     ))}
                 </div>
@@ -667,7 +680,20 @@ const FilterSettingHeaderCell = () => {
     const ctx = React.useContext(ProListGridContext);
     return (
         <HeaderLabeledBtnGroup
-            label={<React.Fragment>필터문항<br />설정</React.Fragment>}
+            label={
+                <React.Fragment>
+                    필터문항<br />
+                    <span style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }}>
+                        <span>설정</span>
+                        <span
+                            className="info-icon"
+                            style={{ width: '13px', height: '13px', marginLeft: '3px', flexShrink: 0 }}
+                            onClick={(e) => e.stopPropagation()}
+                            data-tooltip={`필터문항 설정|오픈 응답 앞에 기준 문항 응답값을 [필터값]_응답 형태로 붙여 집단별로 구분합니다.\n• 다중 선택(최대 5개): 선택한 조건들이 함께 결합(교차 조합·AND 개념)`}
+                        />
+                    </span>
+                </React.Fragment>
+            }
             buttons={[{ text: '전체설정', className: 'btnS', onClick: () => { ctx.setPopupMode("all"); ctx.setPopupRow(null); ctx.setPopupShow(true); } }]}
             disabled={ctx.dataWithProxiesLength === 0}
         />
@@ -2491,6 +2517,12 @@ const ProListGridRenderer = (props) => {
                         headerCell={() => (
                             <div style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: "4px" }}>
                                 {g.name}
+                                {g.name === "응답 및 분석 현황" && (
+                                    <span
+                                        className="info-icon"
+                                        data-tooltip={`응답 및 분석 현황|• 응답자수(명): 개별 단일 문항 응답 인원 (묶음 시 대표 문항 기준)\n• 총 응답자수(명): 문항 통합(묶음) 시 하위 문항 응답자 수 단순 합산\n• 분석 대상/완료 수(건): 중복 문구를 합친 고유 응답 건수 / 분류 완료 건수`}
+                                    ></span>
+                                )}
                                 {(g.name === "ADMIN" || g.name === "관리") && (
                                     <span
                                         className="info-icon"
@@ -2500,7 +2532,7 @@ const ProListGridRenderer = (props) => {
                                 {(g.name === "EDIT" || g.name === "설정") && (
                                     <span
                                         className="info-icon"
-                                        data-tooltip={`설정|• 체크박스 다중 선택 후 선택문항통합 또는 통합해제\n• 문항통합저장 버튼: 설정된 통합값을 서버에 최종 저장`}
+                                        data-tooltip={`문항통합 · 수정 설정|• 문항통합: 동일 보기로 함께 분류할 문항(1·2·3순위 등)을 하나로 묶음\n  - 체크박스 2개 이상 선택 → 하단 [선택문항 통합]\n  - 또는 문항통합 칸에 같은 번호 입력 → [문항통합저장] 클릭\n• 수정(O/X): 분석 완료 문항의 수정 허용/잠금 설정`}
                                     ></span>
                                 )}
                             </div>
@@ -2655,10 +2687,22 @@ const ProListGridRenderer = (props) => {
                         label="데이터추출"
                         isPrimary={false}
                         items={[
-                            { text: '보기추출(개발자용)', onClick: handleExportExcelDev },
-                            { text: '보기추출(DP용)', onClick: handleExportExcelDP },
+                            {
+                                text: '보기추출(개발자용)',
+                                tooltip: `보기추출(개발자용)|웹제작·개발 담당자가 전체 문항의 보기 코드·레이블 구조를 확인하거나 일괄 보기등록 양식으로 활용하는 엑셀(open.xlsx) 파일입니다.`,
+                                onClick: handleExportExcelDev
+                            },
+                            {
+                                text: '보기추출(DP용)',
+                                tooltip: `보기추출(DP용)|DP(데이터 처리/집계) 담당자가 집계 프로그램에 보기 코드·레이블을 반영할 때 사용하는 전용 텍스트(open.txt) 파일입니다.`,
+                                onClick: handleExportExcelDP
+                            },
                             { divider: true },
-                            { text: '응답추출(전체문항)', onClick: handleExportRaw }
+                            {
+                                text: '응답추출(전체문항)',
+                                tooltip: `응답추출(전체문항)|프로젝트 내 전체 오픈 문항의 응답자별(PID) 응답과 분류된 코드·보기 결과를 한 번에 내려받는 엑셀 파일입니다.`,
+                                onClick: handleExportRaw
+                            }
                         ]}
                     />
                 )}

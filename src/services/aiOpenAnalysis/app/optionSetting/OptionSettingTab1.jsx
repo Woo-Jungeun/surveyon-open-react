@@ -1506,13 +1506,21 @@ const OptionSettingTab1 = forwardRef((props, ref) => {
                             )}
                             {visibleCols.answer && (
                                 <th>
-                                    <span
-                                        className="osa-th-sortable"
-                                        onClick={() =>
-                                            setSort((p) => toggleThreeStageSort(p, "answer"))
-                                        }
-                                    >
-                                        클리닝 응답 {renderSortBadge("answer")}
+                                    <span style={{ display: "inline-flex", alignItems: "center", gap: "2px" }}>
+                                        <span
+                                            className="osa-th-sortable"
+                                            onClick={() =>
+                                                setSort((p) => toggleThreeStageSort(p, "answer"))
+                                            }
+                                        >
+                                            클리닝 응답 {renderSortBadge("answer")}
+                                        </span>
+                                        <span
+                                            className="info-icon"
+                                            style={{ width: "14px", height: "14px", marginLeft: "3px", flexShrink: 0 }}
+                                            onClick={(e) => e.stopPropagation()}
+                                            data-tooltip={`클리닝 응답|원본 응답은 유지한 채 AI 분류에 사용되는 정제 응답입니다.\n• 번역/교정 시: 결과 언어 번역 및 오탈자 교정 반영\n• 필터문항 설정 시: [필터값]_응답 형태로 결합`}
+                                        />
                                     </span>
                                 </th>
                             )}

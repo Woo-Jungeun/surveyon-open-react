@@ -120,11 +120,13 @@ const ProListPopup = (parentProps) => {
     });
   };
 
+  const MAX_FILTER_SELECT = 5;
+
   const handleSelectedStateChange = (newState) => {
     const keys = Object.keys(newState);
     const checkedCount = keys.filter(k => newState[k]).length;
-    if (checkedCount > 3) {
-      modal.showAlert("알림", "문항은 최대 3개까지만 선택할 수 있습니다.");
+    if (checkedCount > MAX_FILTER_SELECT) {
+      modal.showAlert("알림", `문항은 최대 ${MAX_FILTER_SELECT}개까지만 선택할 수 있습니다.`);
       const allowedState = {};
       let count = 0;
       // 먼저 기존 선택 유지
@@ -137,7 +139,7 @@ const ProListPopup = (parentProps) => {
       // 추가되는 아이템을 제한 안에서만 허용
       keys.forEach(k => {
         if (newState[k] && !selectedState[k]) {
-          if (count < 3) {
+          if (count < MAX_FILTER_SELECT) {
             allowedState[k] = true;
             count++;
           }
@@ -194,18 +196,23 @@ const ProListPopup = (parentProps) => {
         <div className="popTit" style={{ height: "auto", padding: "16px 24px 14px 24px" }}>
           <h3 style={{ display: "flex", alignItems: "center", gap: "10px", fontSize: "20px", fontWeight: "800", color: "#0f172a", margin: 0, lineHeight: "1.3" }}>
             <i
-                aria-hidden="true"
-                style={{
-                    display: "inline-block",
-                    width: "4px",
-                    height: "20px",
-                    borderRadius: "2px",
-                    background: "linear-gradient(135deg, #ff6b35 0%, #ff8c42 100%)",
-                    boxShadow: "0 2px 4px rgba(255, 107, 53, 0.28)",
-                    flexShrink: 0,
-                }}
+              aria-hidden="true"
+              style={{
+                display: "inline-block",
+                width: "4px",
+                height: "20px",
+                borderRadius: "2px",
+                background: "linear-gradient(135deg, #ff6b35 0%, #ff8c42 100%)",
+                boxShadow: "0 2px 4px rgba(255, 107, 53, 0.28)",
+                flexShrink: 0,
+              }}
             />
             필터문항 설정
+            <span
+              className="info-icon"
+              style={{ marginLeft: "-2px", flexShrink: 0 }}
+              data-tooltip={`필터문항 설정|오픈 응답 앞에 기준 문항 응답값을 [필터값]_응답 형태로 붙여 집단별로 구분합니다.\n• 다중 선택(최대 5개): 선택한 조건들이 함께 결합(교차 조합·AND 개념)`}
+            />
             <span
               style={{
                 display: "inline-flex",
@@ -307,7 +314,7 @@ const ProListPopup = (parentProps) => {
             {/* Selected Items Area */}
             <div style={{ display: "flex", alignItems: "center", minHeight: "36px" }}>
               <span style={{ fontSize: "14px", fontWeight: "600", color: "#333", marginRight: "12px", whiteSpace: "nowrap" }}>
-                선택된 문항 ({selectedItems.length}/3)
+                선택된 문항 ({selectedItems.length}/{MAX_FILTER_SELECT})
               </span>
               <div style={{ display: "flex", flexWrap: "wrap", gap: "6px", flex: 1 }}>
                 {selectedItems.length === 0 ? (

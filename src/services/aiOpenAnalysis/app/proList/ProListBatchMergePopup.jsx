@@ -69,6 +69,11 @@ const ProListBatchMergePopup = ({ show, onClose, selectedRows = [], onConfirm })
                         />
                         문항 통합저장
                         <span
+                            className="info-icon"
+                            style={{ marginLeft: "-2px", flexShrink: 0 }}
+                            data-tooltip={`문항 통합저장|동일한 보기 기준으로 함께 분류할 문항(최초·비보조상기, 1·2·3순위 등)을 하나의 대표 번호로 묶어 일괄 분류합니다.`}
+                        />
+                        <span
                             style={{
                                 display: "inline-flex",
                                 alignItems: "center",

@@ -1780,14 +1780,20 @@ const HanqProgressModal = ({
                             <div>
                                 <label
                                     style={{
-                                        display: "block",
+                                        display: "inline-flex",
+                                        alignItems: "center",
                                         fontSize: "12.5px",
                                         fontWeight: "700",
                                         color: "#1e293b",
                                         marginBottom: "6px",
                                     }}
                                 >
-                                    번역/교정 실행 여부
+                                    <span>번역/교정 실행 여부</span>
+                                    <span
+                                        className="info-icon"
+                                        style={{ width: "14px", height: "14px", marginLeft: "5px", flexShrink: 0 }}
+                                        data-tooltip={`번역/교정|• 외국어: 설정한 결과 언어로 번역\n• 동일 언어(한국어 등): 다른 언어로 바꾸지 않고 오탈자·맞춤법만 교정\n(원본 응답은 유지되며 클리닝 응답에 반영)`}
+                                    />
                                 </label>
                                 <button
                                     type="button"

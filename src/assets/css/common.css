@@ -1,4 +1,4 @@
-﻿@charset "utf-8";
+@charset "utf-8";
 @import "reset.css";
 @import "grid_vertical_borders.css";
 
@@ -4590,7 +4590,7 @@ footer {
     box-shadow: 0 6px 16px rgba(26, 127, 86, 0.15);
     transform: translateX(-50%);
     pointer-events: none;
-    z-index: 999999;
+    z-index: 1000010;
     animation: tooltipFade 0.2s ease forwards;
 
     display: inline-block;
