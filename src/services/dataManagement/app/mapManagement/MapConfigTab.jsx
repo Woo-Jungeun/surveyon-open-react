@@ -6,7 +6,7 @@ import { Plus, Trash2, GripVertical, X } from 'lucide-react';
 import { useSelector } from 'react-redux';
 import { modalContext } from "@/components/common/Modal.jsx";
 import { MapManagementPageApi } from './MapManagementPageApi';
-import { MapManagementContext, NUMERIC_FIELDS, recalcVariables } from './MapManagementUtils';
+import { MapManagementContext, NUMERIC_FIELDS, MAP_VARIABLE_TYPES, recalcVariables } from './MapManagementUtils';
 
 /** 행 드래그 핸들 셀 */
 const CustomReLabelHeaderCell = (props) => {
@@ -102,9 +102,9 @@ const CustomReLabelHeaderCell = (props) => {
 const DragCell = (props) => {
     const { variables } = useContext(MapManagementContext);
     const { dataItem } = props;
-    const index = variables.findIndex(v => v.id === dataItem.id);
 
     const handleDragStart = (e) => {
+        const index = variables.findIndex(v => v.id === dataItem.id);
         e.dataTransfer.setData("fromIndex", index.toString());
         e.dataTransfer.effectAllowed = "move";
     };
@@ -128,61 +128,132 @@ const DragCell = (props) => {
 // 셀 컴포넌트
 // ─────────────────────────────────────────────
 
+const NEW_ROW_PLACEHOLDERS = {
+    sysName: '변수명',
+    spssName: '자동 생성',
+    label: '문항 입력',
+    valLen: '1',
+    valCnt: '1',
+};
+
+const MULTILINE_INPUT_FIELDS = new Set(['label', 'reLabel', 'memo', 'etcOpen']);
+
 /** 텍스트 입력 셀 - 편집 중이면 textarea, 아니면 읽기 전용 div */
 const InputCell = (props) => {
-    const { setVariables, editingRowId, setEditingRowId, editingField, setEditingField } = useContext(MapManagementContext);
+    const {
+        setVariables,
+        newRowErrors,
+        clearFieldError,
+        editingRowId,
+        setEditingRowId,
+        editingField,
+        setEditingField,
+    } = useContext(MapManagementContext);
     const textareaRef = useRef(null);
+    const heightRafRef = useRef(null);
     const { dataItem, field, style, className } = props;
+    const isMultilineField = MULTILINE_INPUT_FIELDS.has(field);
+    const isEditing = dataItem.id === editingRowId || dataItem.isNew;
+    const fieldErrorMsg = newRowErrors?.[dataItem.id]?.[field] || '';
 
-    // textarea 높이를 내용에 맞게 자동 조정
-    const adjustHeight = () => {
-        if (textareaRef.current) {
-            textareaRef.current.style.setProperty("height", "auto", "important");
-            textareaRef.current.style.setProperty("height", textareaRef.current.scrollHeight + "px", "important");
+    // 멀티라인 컬럼(문항/메모 등)만 내용에 맞게 높이 자동 조정 (단일 줄 컬럼은 scrollHeight 강제 리플로우 생략)
+    const adjustHeight = useCallback(() => {
+        if (!isMultilineField || !textareaRef.current) return;
+        textareaRef.current.style.setProperty("height", "auto", "important");
+        textareaRef.current.style.setProperty("height", textareaRef.current.scrollHeight + "px", "important");
+    }, [isMultilineField]);
+
+    useEffect(() => {
+        return () => {
+            if (heightRafRef.current) {
+                cancelAnimationFrame(heightRafRef.current);
+            }
+        };
+    }, []);
+
+    useEffect(() => {
+        if (!isEditing) return;
+        if (textareaRef.current && document.activeElement !== textareaRef.current) {
+            textareaRef.current.value = dataItem[field] ?? '';
+        }
+        if (isMultilineField) {
+            adjustHeight();
+        }
+    }, [dataItem[field], isEditing, isMultilineField, adjustHeight]);
+
+    const parseFieldValue = (rawVal) => {
+        if (NUMERIC_FIELDS.includes(field)) {
+            const trimmed = String(rawVal ?? '').trim();
+            // 보기 자리수 · 보기 갯수를 비우면 빈 문자열 유지 -> create-check 에서 null 로 전송해 서버 필수(904) 안내 유도
+            if (trimmed === '') {
+                return (field === 'valLen' || field === 'valCnt') && dataItem.isNew ? '' : 0;
+            }
+            const num = Number(trimmed);
+            return Number.isFinite(num) ? Math.trunc(num) : (dataItem.isNew ? '' : 0);
+        }
+        if (field === 'excludeCode' && typeof rawVal === 'string') {
+            return rawVal.replace(/\s+/g, '');
+        }
+        return rawVal;
+    };
+
+    const commitFieldValue = (rawVal) => {
+        const parsedValue = parseFieldValue(rawVal);
+        const currentVal = dataItem[field];
+        const isSame =
+            currentVal === parsedValue ||
+            (currentVal !== '' && parsedValue !== '' && currentVal == parsedValue);
+
+        if (!isSame) {
+            setVariables(prev => {
+                const hasAnyNew = prev.some(x => x.isNew);
+                const updated = prev.map(v => {
+                    if (v.id !== dataItem.id) return v;
+                    if (field === 'sysName') {
+                        return { ...v, sysName: parsedValue, name: parsedValue };
+                    }
+                    return { ...v, [field]: parsedValue };
+                });
+                return NUMERIC_FIELDS.includes(field) ? recalcVariables(updated, hasAnyNew) : updated;
+            });
         }
     };
 
-    useEffect(() => {
-        adjustHeight();
-    }, [dataItem[field], editingRowId]);
-
-    // blur 시점에 변경값 반영 (onChange가 아닌 blur로 처리해 렌더 최소화)
-    const handleBlur = (e) => {
-        const newValue = e.target.value;
-        // 숫자 필드는 Number 변환, 그 외는 문자열 그대로
-        let parsedValue = NUMERIC_FIELDS.includes(field) ? (Number(newValue) || 0) : newValue;
-
-        // 분석제외코드(excludeCode)는 모든 띄어쓰기, 줄바꿈 강제 제거
-        if (field === 'excludeCode' && typeof parsedValue === 'string') {
-            parsedValue = parsedValue.replace(/\s+/g, '');
-        }
-
-        if (dataItem[field] != parsedValue) { // != 로 타입 유연 비교 ("5" vs 5)
-            setVariables(prev => {
-                const updated = prev.map(v =>
-                    v.id === dataItem.id ? { ...v, [field]: parsedValue } : v
-                );
-                // 자릿수 관련 필드 변경 시 전체 연쇄 재계산
-                return NUMERIC_FIELDS.includes(field) ? recalcVariables(updated) : updated;
+    const handleInput = () => {
+        if (isMultilineField) {
+            if (heightRafRef.current) cancelAnimationFrame(heightRafRef.current);
+            heightRafRef.current = requestAnimationFrame(() => {
+                heightRafRef.current = null;
+                adjustHeight();
             });
         }
+        if (fieldErrorMsg) {
+            clearFieldError?.(dataItem.id, field);
+        }
+    };
+
+    // 타이핑 중 전체 그리드 리렌더 방지를 위해 blur(Tab · 다른 칸 클릭 · Enter · 저장 클릭) 시점에 한 번만 반영/재계산
+    const handleBlur = (e) => {
+        commitFieldValue(e.target.value);
     };
 
     const handleKeyDown = (e) => {
         if (e.key === 'Enter') {
             e.preventDefault(); // 엔터 입력 시 줄바꿈 방지
             e.target.blur(); // 포커스 해제 -> handleBlur 트리거 유도
-            setEditingRowId(null); // 편집 모드 종료
+            if (!dataItem.isNew) {
+                setEditingRowId(null); // 편집 모드 종료
+            }
         } else if (e.key === 'Escape') {
             e.preventDefault();
             if (textareaRef.current) {
-                textareaRef.current.value = dataItem[field] || ''; // 입력값을 기존 값으로 롤백해 변경 방지
+                textareaRef.current.value = dataItem[field] ?? ''; // 입력값을 기존 값으로 롤백해 변경 방지
             }
-            setEditingRowId(null); // 편집 모드 종료
+            if (!dataItem.isNew) {
+                setEditingRowId(null); // 편집 모드 종료
+            }
         }
     };
-
-    const isEditing = dataItem.id === editingRowId || dataItem.isNew;
 
     if (!isEditing) {
         return (
@@ -197,7 +268,7 @@ const InputCell = (props) => {
                     cursor: 'pointer'
                 }}
                 className={className}
-                title={dataItem[field] ? String(dataItem[field]) : ''}
+                title={dataItem[field] !== undefined && dataItem[field] !== null ? String(dataItem[field]) : ''}
                 onClick={() => {
                     setEditingField(field);
                     setEditingRowId(dataItem.id);
@@ -228,24 +299,74 @@ const InputCell = (props) => {
         e.target.setSelectionRange(val.length, val.length);
     };
 
-    const shouldAutoFocus = editingField === field || (dataItem.isNew && field === 'label');
+    const shouldAutoFocus =
+        dataItem.id === editingRowId &&
+        (editingField === field || (!editingField && dataItem.isNew && field === 'sysName'));
 
     return (
-        <td style={{ ...style, verticalAlign: 'middle' }} className={className}>
+        <td
+            style={{ ...style, verticalAlign: 'middle' }}
+            className={className}
+            title={fieldErrorMsg || undefined}
+            onClick={(e) => {
+                if (editingRowId === dataItem.id || (dataItem.isNew && editingRowId === null)) {
+                    e.stopPropagation();
+                }
+            }}
+        >
             <textarea
                 ref={textareaRef}
-                defaultValue={dataItem[field]}
-                className="variable-input"
+                defaultValue={dataItem[field] ?? ''}
+                placeholder={dataItem.isNew ? (NEW_ROW_PLACEHOLDERS[field] || '') : undefined}
+                className={`variable-input ${fieldErrorMsg ? 'variable-input-error' : ''}`.trim()}
                 rows={1}
-                onInput={adjustHeight}
+                onInput={handleInput}
                 onBlur={handleBlur}
                 onKeyDown={handleKeyDown}
                 onFocus={handleFocus}
                 autoFocus={shouldAutoFocus}
-                style={{ textAlign: (field === 'label') ? 'left' : (field === 'memo' ? 'left' : 'center') }}
+                title={fieldErrorMsg || undefined}
+                style={{ textAlign: (field === 'label' || field === 'memo') ? 'left' : 'center' }}
             />
         </td>
     );
+};
+
+/** 변수명(sysName) 셀 — 기존 줄은 지금처럼 잠금(읽기 전용), 새 줄(isNew)만 입력 열기 */
+const SysNameCell = (props) => {
+    if (props.dataItem?.isNew) {
+        return <InputCell {...props} field="sysName" />;
+    }
+    return <ReadOnlyCell {...props} />;
+};
+
+/** 시작 자리수(startPos) 셀 — 새 줄 추가 등으로 기존 줄의 시작 자리수가 밀렸을 때 변화량 표시 */
+const StartPosCell = (props) => {
+    const { originalMap } = useContext(MapManagementContext);
+    const { dataItem, style, className } = props;
+    const curStart = dataItem?.startPos;
+    const orig = !dataItem?.isNew ? originalMap?.get(dataItem?.id) : null;
+    const diff =
+        orig && Number(orig.startPos) !== Number(curStart)
+            ? Number(curStart) - Number(orig.startPos)
+            : 0;
+
+    if (diff !== 0) {
+        return (
+            <td
+                style={{ ...style, verticalAlign: 'middle', textAlign: 'center' }}
+                className={className}
+                title={`기존 시작 자리수 ${orig.startPos} → ${curStart} (${diff > 0 ? `+${diff}` : diff}칸 이동)`}
+            >
+                <span className="dm-shifted-startpos">
+                    <strong>{curStart}</strong>
+                    <em>{diff > 0 ? `↓${diff}` : `↑${Math.abs(diff)}`}</em>
+                </span>
+            </td>
+        );
+    }
+
+    return <ReadOnlyCell {...props} />;
 };
 
 /** 보기(카테고리) 셀 - 편집 중이면 '변경' 버튼 표시 */
@@ -461,9 +582,10 @@ document.head.insertAdjacentHTML('beforeend', `<style>${INLINE_STYLE}</style>`);
 
 /** 변수 유형 셀 - 편집 중이면 드롭다운, 아니면 읽기 전용 (초고속 드래그 다중선택 지원) */
 const TypeCell = memo((props) => {
-    const { setVariables, editingRowId, setEditingRowId } = useContext(MapManagementContext);
+    const { setVariables, newRowErrors, clearFieldError, editingRowId, setEditingRowId } = useContext(MapManagementContext);
     globalSetEditingRowId = setEditingRowId;
     const { dataItem, style, className } = props;
+    const typeErrorMsg = newRowErrors?.[dataItem.id]?.type || '';
     const isCustom = String(dataItem.type || '').toLowerCase() === 'custom';
     const cellStyle = {
         ...style,
@@ -524,6 +646,9 @@ const TypeCell = memo((props) => {
         setIsOpen(false);
         setIsLocalEditing(false);
         const newType = String(e.target.value).toLowerCase();
+        if (typeErrorMsg) {
+            clearFieldError?.(dataItem.id, 'type');
+        }
         setVariables(prev => prev.map(v => {
             const isTarget = v.id === dataItem.id || dragSelectedIds.has(v.id) || dragSelectedIds.has(String(v.id));
             if (isTarget) {
@@ -543,7 +668,7 @@ const TypeCell = memo((props) => {
         document.querySelectorAll('.type-cell-selected').forEach(el => el.classList.remove('type-cell-selected'));
     };
 
-    const typeOptions = ["single", "multi", "rank", "minrank", "maxrank", "scale", "open(문자)", "open(숫자)", "dummy", "custom"];
+    const typeOptions = MAP_VARIABLE_TYPES;
 
     const handlePointerDown = (e) => {
         if (!isEditing) {
@@ -642,7 +767,8 @@ const TypeCell = memo((props) => {
     return (
         <td
             style={cellStyle}
-            className={`${className || ''} dm-type-cell ${isSelectedManually ? 'type-cell-selected' : ''}`}
+            className={`${className || ''} dm-type-cell ${isSelectedManually ? 'type-cell-selected' : ''}`.trim()}
+            title={typeErrorMsg || undefined}
             onMouseDown={e => e.stopPropagation()}
             onClick={e => e.stopPropagation()}
         >
@@ -654,7 +780,7 @@ const TypeCell = memo((props) => {
                 onOpen={handleOpen}
                 onClose={handleClose}
                 style={{ width: '100%' }}
-                className="dm-type-dropdown"
+                className={`dm-type-dropdown ${typeErrorMsg ? 'dm-type-dropdown-error' : ''}`.trim()}
                 popupSettings={{ className: 'dm-dropdown-popup' }}
             />
         </td>
@@ -705,9 +831,25 @@ const ReadOnlyCell = (props) => (
 /** 행 추가 버튼 셀 */
 const AddCell = (props) => {
     const { onAdd } = useContext(MapManagementContext);
+    const handleAddClick = (e) => {
+        e.stopPropagation();
+        const gridContent = document.querySelector('.variable-page-card .k-grid-content');
+        if (gridContent) {
+            window.mapScrollPosToRestore = {
+                top: gridContent.scrollTop,
+                left: gridContent.scrollLeft
+            };
+        }
+        onAdd(props.dataItem.id);
+    };
     return (
         <td style={{ ...props.style, textAlign: 'center', verticalAlign: 'middle' }}>
-            <button onClick={() => onAdd(props.dataItem.id)} style={{ border: 'none', background: 'transparent', cursor: 'pointer', color: '#16a34a' }}>
+            <button
+                type="button"
+                title="이 줄 바로 뒤에 새 변수 추가"
+                onClick={handleAddClick}
+                style={{ border: 'none', background: 'transparent', cursor: 'pointer', color: '#16a34a' }}
+            >
                 <Plus size={18} />
             </button>
         </td>
@@ -813,8 +955,8 @@ const DeleteCell = (props) => {
 const getCell = (field) => {
     switch (field) {
         case 'drag': return DragCell;
-        case 'sysName':
-        case 'startPos':
+        case 'sysName': return SysNameCell;
+        case 'startPos': return StartPosCell;
         case 'totalLen': return ReadOnlyCell;
         case 'name':
         case 'label':
@@ -1175,7 +1317,8 @@ const MapConfigTab = ({
                 if (!isNaN(fromIndex)) {
                     const rect = e.currentTarget.getBoundingClientRect();
                     const y = e.clientY - rect.top;
-                    let targetIndex = dataIndex;
+                    const fullTargetIdx = (ctxVars || []).findIndex(v => v.id === dataItem.id);
+                    let targetIndex = fullTargetIdx !== -1 ? fullTargetIdx : dataIndex;
 
                     if (y >= rect.height / 2) {
                         targetIndex += 1;
@@ -1192,7 +1335,7 @@ const MapConfigTab = ({
             }
         };
         return React.cloneElement(trElement, { ...trProps }, trElement.props.children);
-    }, [editingRowId, moveVariable]);
+    }, [ctxVars, editingRowId, moveVariable]);
 
     const handlePageChange = useCallback((e) => {
         if (pageChange) {
@@ -1349,7 +1492,15 @@ const MapConfigTab = ({
                         skip={skip}
                         take={pageSize}
                         onPageChange={handlePageChange}
-                        onRowClick={(e) => setEditingRowId(e.dataItem.id)}
+                        onRowClick={(e) => {
+                            const clickedId = e.dataItem?.id;
+                            if (!clickedId || editingRowId === clickedId) return;
+                            if (e.dataItem?.isNew) {
+                                if (editingRowId !== null) setEditingRowId(null);
+                                return;
+                            }
+                            setEditingRowId(clickedId);
+                        }}
                         reorderable={false}
                         addable={false}
                         deletable={false}

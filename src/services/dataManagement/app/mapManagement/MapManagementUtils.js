@@ -4,19 +4,51 @@ import React from 'react';
 export const MapManagementContext = React.createContext(null);
 
 // 자릿수 자동 계산 (순수 함수)
-export const NUMERIC_FIELDS = ['valLen', 'valCnt', 'startPos', 'totalLen'];
+export const NUMERIC_FIELDS = ['valLen', 'valCnt', 'startPos', 'totalLen', 'decimal', 'minQuestions'];
+
+// 서버 create-check 허용 변수 유형 10개
+export const MAP_VARIABLE_TYPES = [
+    'single',
+    'multi',
+    'scale',
+    'rank',
+    'minrank',
+    'maxrank',
+    'open(문자)',
+    'open(숫자)',
+    'dummy',
+    'custom',
+];
+
+// 서버 create-check 904 오류 field(camelCase) -> 화면 그리드 컬럼 field 매핑
+export const SERVER_ERROR_FIELD_TO_COL = {
+    cQuestionVariable: 'sysName',
+    sQuestionVariable: 'sysName',
+    spssName: 'spssName',
+    label: 'label',
+    reLabel: 'reLabel',
+    type: 'type',
+    codeLen: 'valLen',
+    optCount: 'valCnt',
+    decimalPlaces: 'decimal',
+    minAnswer: 'minQuestions',
+    openRule: 'etcOpen',
+    logicCheck: 'logic',
+    excludeCode: 'excludeCode',
+    memo: 'memo',
+};
 
 export const recalcVariables = (vars, updateRanking = false) => {
     let nextStart = null;
     return vars.map((v, index) => {
-        const valLen = Number(v.valLen) || 0;
-        const valCnt = Number(v.valCnt) || 0;
-        const ranking = updateRanking ? index + 1 : v.ranking; // drag&drop 시에만 ranking 변경
+        const valLen = v.valLen === '' || v.valLen == null ? 0 : (Number(v.valLen) || 0);
+        const valCnt = v.valCnt === '' || v.valCnt == null ? 0 : (Number(v.valCnt) || 0);
+        const ranking = updateRanking ? index + 1 : v.ranking;
 
         // 총자릿수 = 보기자릿수 × 보기갯수
         const totalLen = valLen * valCnt;
 
-        // 시작자릿수: 첫 행은 기존 값 유지, 이후 행은 이전 행 기준 자동 계산
+        // 시작자릿수: 첫 행은 기존 값(새 줄이면 1) 유지, 이후 행은 바로 앞 행 시작자릿수 + 앞 행 총자릿수
         const startPos = (index === 0 || nextStart === null)
             ? (Number(v.startPos) || 1)
             : nextStart;

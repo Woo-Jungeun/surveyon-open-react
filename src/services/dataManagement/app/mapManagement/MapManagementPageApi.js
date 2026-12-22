@@ -27,9 +27,44 @@ export function MapManagementPageApi() {
         }
     );
 
+    /** 맵 관리 신규 행 저장 전 일괄 검사 (저장 안 함 — 777/904/900/909/500 응답 본문 그대로 반환) */
+    const createCheckMapVariables = async (data) => {
+        loadingSpinner.show();
+        try {
+            const res = await api.post(data, "/map/variables/create-check", "API_BASE_URL_DATAMANAGEMENT");
+            if (typeof res === "string") {
+                try { return JSON.parse(res); } catch { return { success: "500", message: res }; }
+            }
+            return res;
+        } catch (err) {
+            const body = err?.response?.data;
+            if (typeof body === "string") {
+                try { return JSON.parse(body); } catch { return { success: "500", message: body }; }
+            }
+            if (body && typeof body === "object") return body;
+            return {
+                success: "500",
+                message: err?.message || "새 변수 검사를 하지 못했습니다. 잠시 후 다시 시도해 주세요.",
+            };
+        } finally {
+            loadingSpinner.hide();
+        }
+    };
+
     /** 맵 관리 신규 행 생성 */
     const createMapVariables = useMutation(
-        async (data) => await api.post(data, "/map/variables/create", "API_BASE_URL_DATAMANAGEMENT"),
+        async (data) => {
+            try {
+                return await api.post(data, "/map/variables/create", "API_BASE_URL_DATAMANAGEMENT");
+            } catch (err) {
+                const body = err?.response?.data;
+                if (typeof body === "string") {
+                    try { return JSON.parse(body); } catch { return { success: "500", message: body }; }
+                }
+                if (body && typeof body === "object") return body;
+                throw err;
+            }
+        },
         {
             onMutate: () => loadingSpinner.show(),
             onSettled: () => loadingSpinner.hide(),
@@ -377,6 +412,7 @@ export function MapManagementPageApi() {
         getMapVariables,
         getSavColumns,
         srtTransfer,
+        createCheckMapVariables,
         createMapVariables,
         updateMapVariables,
         updateMapLabels,

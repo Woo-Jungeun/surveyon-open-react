@@ -1,11 +1,11 @@
-import React, { useState, useEffect, useMemo, useCallback } from 'react';
+import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import { useSelector } from 'react-redux';
 import DataHeader from '@/services/dataStatus/components/DataHeader';
 import MapManagementPageModal from './MapManagementPageModal';
 import { MapManagementPageApi } from './MapManagementPageApi';
 import { modalContext } from "@/components/common/Modal.jsx";
 import { loadingSpinnerContext } from "@/components/common/LoadingSpinner.jsx";
-import { MapManagementContext, EDITABLE_FIELDS, recalcVariables } from './MapManagementUtils';
+import { MapManagementContext, EDITABLE_FIELDS, SERVER_ERROR_FIELD_TO_COL, recalcVariables } from './MapManagementUtils';
 import MapConfigTab from './MapConfigTab';
 import ViewLabelTab from './ViewLabelTab';
 import LogicCheckTab from './LogicCheckTab';
@@ -28,13 +28,23 @@ import './MapManagementPage.css';
 // 메인 컴포넌트
 // ─────────────────────────────────────────────
 const MapManagementPage = () => {
-    const { getMapVariables, srtTransfer, createMapVariables, updateMapVariables, updateMapLabels, createMapLabels, syncMap, updateMap, checkMapLabels, generateLogicChecks, runCheckLogic, fetchCheckLogicDetail, getCheckLogicFixForm, checkLogicOne, getCheckLogicSyntax, getVariableTitles, restoreExcelVersion } = MapManagementPageApi();
+    const { getMapVariables, srtTransfer, createCheckMapVariables, createMapVariables, updateMapVariables, updateMapLabels, createMapLabels, syncMap, updateMap, checkMapLabels, generateLogicChecks, runCheckLogic, fetchCheckLogicDetail, getCheckLogicFixForm, checkLogicOne, getCheckLogicSyntax, getVariableTitles, restoreExcelVersion } = MapManagementPageApi();
     const auth = useSelector((store) => store.auth);
     const modal = React.useContext(modalContext);
     const loadingSpinner = React.useContext(loadingSpinnerContext);
 
     // ── 상태 선언 ──
-    const [variables, setVariables] = useState([]);           // 현재 그리드 데이터
+    const [variables, _setVariables] = useState([]);          // 현재 그리드 데이터
+    const variablesRef = useRef([]);
+    const setVariables = useCallback((updater) => {
+        _setVariables((prev) => {
+            const next = typeof updater === 'function' ? updater(prev) : updater;
+            variablesRef.current = next;
+            return next;
+        });
+    }, []);
+    const newRowSeqRef = useRef(0);                           // 새 줄 고유 임시 음수 ID 시퀀스
+    const [newRowErrors, setNewRowErrors] = useState({});     // create-check 904 셀별 오류 { [rowId]: { [colField]: message } }
     const [originalVariables, setOriginalVariables] = useState([]); // 조회 시점 원본 (변경 감지용)
     const [deletedIds, setDeletedIds] = useState([]);         // 삭제된 기존 변수 id 목록
     const [isDataLoaded, setIsDataLoaded] = useState(false);  // 초기 데이터 로드 완료 여부
@@ -147,6 +157,7 @@ const MapManagementPage = () => {
 
                 setVariables(finalData);
                 setOriginalVariables(JSON.parse(JSON.stringify(finalData)));
+                setNewRowErrors({});
                 setSkip(prev => prev >= finalData.length ? 0 : prev);
             } else if (String(result?.success) !== '777') {
                 const errorMsg = result?.errortext || result?.errorcontent || result?.message || "프로젝트 매핑 정보를 조회할 수 없습니다.";
@@ -216,6 +227,7 @@ const MapManagementPage = () => {
         if (!mappingSearchQuery.trim()) return variables;
         const q = mappingSearchQuery.toLowerCase().trim();
         return variables.filter(v =>
+            v.isNew ||
             (v.sysName && String(v.sysName).toLowerCase().includes(q)) ||
             (v.name && String(v.name).toLowerCase().includes(q)) ||
             (v.spssName && String(v.spssName).toLowerCase().includes(q)) ||
@@ -314,47 +326,134 @@ const MapManagementPage = () => {
         ));
     };
 
-    const handleDeleteVariable = (id) => {
-        const isNew = variables.find(v => v.id === id)?.isNew;
+    const clearFieldError = useCallback((rowId, colField) => {
+        setNewRowErrors((prev) => {
+            if (!prev[rowId]) return prev;
+            if (!colField) {
+                const next = { ...prev };
+                delete next[rowId];
+                return next;
+            }
+            if (!prev[rowId][colField]) return prev;
+            const nextRowErrs = { ...prev[rowId] };
+            delete nextRowErrs[colField];
+            const next = { ...prev };
+            if (Object.keys(nextRowErrs).length === 0) {
+                delete next[rowId];
+            } else {
+                next[rowId] = nextRowErrs;
+            }
+            return next;
+        });
+    }, []);
+
+    const handleDeleteVariable = useCallback((id) => {
+        const target = variablesRef.current.find(v => v.id === id);
+        if (!target) return;
+        const isNew = !!target.isNew;
+
+        let nextDeletedCount = deletedIds.length;
         if (!isNew) {
+            nextDeletedCount += 1;
             setDeletedIds(prev => [...prev, id]);
         }
-        setVariables(prev => prev.filter(v => v.id !== id));
-    };
 
-    const handleAddVariable = (afterId) => {
+        clearFieldError(id);
+
         setVariables(prev => {
-            const newId = Date.now();
-            let counter = 1;
-            while (prev.some(v => v.sysName === `var_${counter}`)) counter++;
-            const newName = `var_${counter}`;
+            const filtered = prev.filter(v => v.id !== id);
+            // 새 줄이 모두 지워지고 기존 줄 삭제/순서변경/자리수 수정도 없다면 원본 시작 자리수·순서를 그대로 복원
+            const hasRemainingNew = filtered.some(v => v.isNew);
+            if (
+                !hasRemainingNew &&
+                nextDeletedCount === 0 &&
+                filtered.length === originalVariables.length &&
+                filtered.every((v, idx) => {
+                    const orig = originalVariables[idx];
+                    return orig && v.id === orig.id && v.valLen === orig.valLen && v.valCnt === orig.valCnt;
+                })
+            ) {
+                return filtered.map((v, idx) => {
+                    const orig = originalVariables[idx];
+                    if (v.startPos === orig.startPos && v.totalLen === orig.totalLen && v.ranking === orig.ranking) {
+                        return v;
+                    }
+                    return {
+                        ...v,
+                        startPos: orig.startPos,
+                        totalLen: orig.totalLen,
+                        ranking: orig.ranking,
+                    };
+                });
+            }
+            return recalcVariables(filtered, true);
+        });
+    }, [deletedIds.length, originalVariables, clearFieldError, setVariables]);
 
+    const handleAddVariable = useCallback((afterId) => {
+        const newId = --newRowSeqRef.current;
+        let insertedIndex = 0;
+
+        setVariables(prev => {
             const newRow = {
                 id: newId,
-                sysName: newName,
-                name: newName,
+                sysName: '',
+                name: '',
+                spssName: '',
                 label: '',
                 reLabel: '',
-                excludeCode: '',
-                category: '',
+                type: 'single',
+                startPos: 1,
+                valLen: 1,
+                valCnt: 1,
+                totalLen: 1,
+                etcOpen: '',
                 logic: '',
-                count: '0 / 0',
-                type: '범주형',
-                isNew: true
+                excludeCode: '',
+                decimal: 0,
+                memo: '',
+                multiValChange: false,
+                minQuestions: 0,
+                excludeOpenMerge: false,
+                isAiOpened: false,
+                verificationVar: false,
+                excludeOutput: false,
+                category: '',
+                labels: [],
+                ranking: 1,
+                isBaked: true,
+                isSilsa: false,
+                isNew: true,
             };
 
-            // afterId가 있으면 해당 행 바로 아래에 삽입, 없으면 맨 위
+            let next;
             if (afterId != null) {
                 const idx = prev.findIndex(v => v.id === afterId);
                 if (idx !== -1) {
-                    const next = [...prev];
-                    next.splice(idx + 1, 0, newRow);
-                    return next;
+                    insertedIndex = idx + 1;
+                    next = [...prev];
+                    next.splice(insertedIndex, 0, newRow);
+                } else {
+                    insertedIndex = 0;
+                    next = [newRow, ...prev];
                 }
+            } else {
+                insertedIndex = 0;
+                next = [newRow, ...prev];
             }
-            return [newRow, ...prev];
+
+            return recalcVariables(next, true);
         });
-    };
+
+        setEditingRowId(newId);
+        setEditingField('sysName');
+        setSkip((prevSkip) => {
+            if (insertedIndex < prevSkip || insertedIndex >= prevSkip + pageSize) {
+                return Math.floor(insertedIndex / pageSize) * pageSize;
+            }
+            return prevSkip;
+        });
+    }, [pageSize, setVariables]);
 
 
 
@@ -485,19 +584,27 @@ const MapManagementPage = () => {
                 }
             }
 
+            // 포커스 중인 입력창이 있으면 먼저 blur 커밋 후 최신 상태(variablesRef.current) 기준으로 저장
+            if (typeof document !== 'undefined' && document.activeElement && typeof document.activeElement.blur === 'function') {
+                document.activeElement.blur();
+            }
+
+            const currentVars = variablesRef.current;
             const originalMap = new Map(originalVariables.map(v => [v.id, v]));
 
-            // 신규 행과 수정된 기존 행 분리
-            const newRows = variables.filter(v => v.isNew);
-            const modifiedRows = variables.filter(v => {
-                if (v.isNew) return false;
-                const orig = originalMap.get(v.id);
-                if (!orig) return false;
-                return EDITABLE_FIELDS.some(f => v[f] !== orig[f]);
-            });
+            // 신규 행과 기존 행 분리 (새 줄은 절대 /map/variables/update 에 섞지 않음)
+            const newRows = currentVars.filter(v => v.isNew);
 
-            const toPayload = (v, isNew) => ({
-                id: isNew ? 0 : v.id,
+            const parseRequiredInt = (val) => {
+                if (val === '' || val === null || val === undefined) return null;
+                const trimmed = String(val).trim();
+                if (trimmed === '') return null;
+                const n = Number(trimmed);
+                return Number.isFinite(n) ? Math.trunc(n) : null;
+            };
+
+            const toUpdatePayload = (v) => ({
+                id: v.id,
                 projectId: 0,
                 pn,
                 sQuestionVariable: v.sysName || '',
@@ -505,92 +612,234 @@ const MapManagementPage = () => {
                 label: v.label || '',
                 reLabel: v.reLabel || '',
                 type: v.type || '',
-                startPos: v.startPos || 0,
-                codeLen: v.valLen || 0,
-                optCount: v.valCnt || 0,
-                totalLen: v.totalLen || 0,
+                startPos: Number(v.startPos) || 0,
+                codeLen: Number(v.valLen) || 0,
+                optCount: Number(v.valCnt) || 0,
+                totalLen: Number(v.totalLen) || 0,
                 openRule: v.etcOpen || '',
                 logicCheck: v.logic || '',
                 excludeCode: (v.excludeCode || '').replace(/\s+/g, ''),
                 spssName: v.spssName || '',
-                decimalPlaces: v.decimal || 0,
+                decimalPlaces: Number(v.decimal) || 0,
                 memo: v.memo || '',
                 multiChange: !!v.multiValChange,
-                minAnswer: v.minQuestions || 0,
+                minAnswer: Number(v.minQuestions) || 0,
                 noOpenMerge: !!v.excludeOpenMerge,
                 isValid: !!v.verificationVar,
                 noOutput: !!v.excludeOutput,
-                ranking: v.ranking || 0,
-                isBaked: !!v.isBaked,
-                isBakedMng: !!v.isSilsa,
+                ranking: Number(v.ranking) || 0,
+                isBaked: String(v.type || '').toLowerCase() === 'custom' ? false : !!v.isBaked,
+                isBakedMng: String(v.type || '').toLowerCase() === 'custom' ? false : !!v.isSilsa,
                 createdAt: new Date().toISOString(),
                 updatedAt: new Date().toISOString(),
                 labels: v.labels || []
             });
 
-            let createSuccess = true;
-            let updateSuccess = true;
+            let varsAfterCheck = currentVars;
 
-            // 신규 행: create API 호출
+            // ① 새 줄이 있으면 먼저 POST /map/variables/create-check 호출 (저장 안 함 · 시작 자리수/순서 제외)
             if (newRows.length > 0) {
+                const checkVariables = newRows.map((v) => {
+                    const rowDto = {
+                        cQuestionVariable: String(v.sysName ?? v.name ?? ''),
+                        label: String(v.label ?? ''),
+                        type: String(v.type ?? ''),
+                        codeLen: parseRequiredInt(v.valLen),
+                        optCount: parseRequiredInt(v.valCnt),
+                    };
+                    if (v.spssName != null && String(v.spssName).trim() !== '') {
+                        rowDto.spssName = String(v.spssName);
+                    }
+                    if (v.reLabel) rowDto.reLabel = String(v.reLabel);
+                    if (v.etcOpen) rowDto.openRule = String(v.etcOpen);
+                    if (v.logic) rowDto.logicCheck = String(v.logic);
+                    if (v.excludeCode) rowDto.excludeCode = String(v.excludeCode).replace(/\s+/g, '');
+                    if (v.memo) rowDto.memo = String(v.memo);
+                    if (v.decimal !== '' && v.decimal != null && Number(v.decimal) !== 0) {
+                        rowDto.decimalPlaces = Math.trunc(Number(v.decimal));
+                    }
+                    if (v.minQuestions !== '' && v.minQuestions != null && Number(v.minQuestions) !== 0) {
+                        rowDto.minAnswer = Math.trunc(Number(v.minQuestions));
+                    }
+                    if (v.multiValChange) rowDto.multiChange = true;
+                    if (v.excludeOpenMerge) rowDto.noOpenMerge = true;
+                    if (v.verificationVar) rowDto.isValid = true;
+                    if (v.excludeOutput) rowDto.noOutput = true;
+                    rowDto.isBaked = String(v.type || '').toLowerCase() === 'custom' ? false : !!v.isBaked;
+                    rowDto.isBakedMng = String(v.type || '').toLowerCase() === 'custom' ? false : !!v.isSilsa;
+                    return rowDto;
+                });
+
+                const checkRequest = {
+                    pn,
+                    user: userId,
+                    variables: checkVariables,
+                    ...(deletedIds.length > 0 ? { deletedIds } : {}),
+                };
+
+                const checkRes = await createCheckMapVariables(checkRequest);
+
+                // ② 904 / 900 / 909 / 500 등 검사 미통과 → 아무것도 저장하지 않고 서버 문장 + 셀별 빨간 오류 표시
+                if (String(checkRes?.success) !== '777') {
+                    const checkRows = checkRes?.resultjson?.check?.rows;
+                    if (Array.isArray(checkRows)) {
+                        const errMap = {};
+                        let firstFailedRowId = null;
+                        let needsDefaultCols = false;
+                        let needsDetailedCols = false;
+
+                        checkRows.forEach((cr) => {
+                            const targetNewRow = newRows[cr?.index];
+                            if (!targetNewRow || !Array.isArray(cr?.errors) || cr.errors.length === 0) return;
+                            if (firstFailedRowId === null) firstFailedRowId = targetNewRow.id;
+
+                            const rowFieldErrs = {};
+                            cr.errors.forEach((errObj) => {
+                                const colKey = SERVER_ERROR_FIELD_TO_COL[errObj?.field] || errObj?.field;
+                                if (!colKey) return;
+                                if (colKey === 'valLen' || colKey === 'valCnt') needsDefaultCols = true;
+                                if (['reLabel', 'excludeCode', 'memo'].includes(colKey)) needsDetailedCols = true;
+                                if (errObj?.message) {
+                                    rowFieldErrs[colKey] = rowFieldErrs[colKey]
+                                        ? `${rowFieldErrs[colKey]}\n${errObj.message}`
+                                        : errObj.message;
+                                }
+                            });
+
+                            if (Object.keys(rowFieldErrs).length > 0) {
+                                errMap[targetNewRow.id] = rowFieldErrs;
+                            }
+                        });
+
+                        setNewRowErrors(errMap);
+
+                        if (needsDefaultCols && isDetailed) {
+                            setIsDetailed(false);
+                        } else if (needsDetailedCols && !isDetailed && !needsDefaultCols) {
+                            setIsDetailed(true);
+                        }
+
+                        if (firstFailedRowId !== null) {
+                            if (mappingSearchQuery.trim()) setMappingSearchQuery('');
+                            const fullIdx = currentVars.findIndex(v => v.id === firstFailedRowId);
+                            if (fullIdx !== -1) {
+                                const targetSkip = Math.floor(fullIdx / pageSize) * pageSize;
+                                setSkip(targetSkip);
+                            }
+                            setEditingRowId(firstFailedRowId);
+                        }
+                    }
+
+                    const checkErrMsg =
+                        checkRes?.message ||
+                        checkRes?.resultjson?.errorcontent ||
+                        checkRes?.errorcontent ||
+                        checkRes?.errortext ||
+                        '새 변수 검사를 통과하지 못했습니다.';
+                    modal.showErrorAlert("알림", checkErrMsg);
+                    return false;
+                }
+
+                // ③ 777 통과 → 서버가 돌려준 variable(SPSS명 · totalLen · 기본값 채워진 줄)과 화면의 startPos · ranking 정렬 후 POST /map/variables/create
+                setNewRowErrors({});
+                const passedRows = Array.isArray(checkRes?.resultjson?.rows) ? checkRes.resultjson.rows : [];
+                const passedVarByIndex = new Map(passedRows.map((r) => [r.index, r.variable]));
+
+                let newOrderCursor = 0;
+                varsAfterCheck = recalcVariables(
+                    currentVars.map((v) => {
+                        if (!v.isNew) return v;
+                        const myIndex = newOrderCursor++;
+                        const sv = passedVarByIndex.get(myIndex);
+                        if (!sv) return v;
+                        return {
+                            ...v,
+                            valLen: sv.codeLen ?? (Number(v.valLen) || 0),
+                            valCnt: sv.optCount ?? (Number(v.valCnt) || 0),
+                            totalLen: sv.totalLen ?? ((Number(v.valLen) || 0) * (Number(v.valCnt) || 0)),
+                        };
+                    }),
+                    true
+                );
+
+                const syncedNewRows = varsAfterCheck.filter((v) => v.isNew);
+                const createVariablesList = passedRows.map((r) => {
+                    const localNew = syncedNewRows[r.index];
+                    return {
+                        ...r.variable,
+                        pn,
+                        startPos: Number(localNew?.startPos) || 1,
+                        ranking: Number(localNew?.ranking) || (r.index + 1),
+                    };
+                });
+
                 const createPayload = {
                     pn,
                     user: userId,
-                    variables: newRows.map(v => toPayload(v, true)),
+                    variables: createVariablesList,
                 };
                 const createResult = await createMapVariables.mutateAsync(createPayload);
                 if (String(createResult?.success) !== '777') {
-                    createSuccess = false;
-                    const errorMsg = createResult?.errortext || createResult?.errorcontent || createResult?.message;
-                    if (errorMsg) {
-                        modal.showErrorAlert("에러", errorMsg);
-                        return false;
-                    }
+                    // create 실패 시 update 를 부르지 않고 서버 문장 그대로 알림
+                    const errorMsg =
+                        createResult?.message ||
+                        createResult?.resultjson?.errorcontent ||
+                        createResult?.errorcontent ||
+                        createResult?.errortext ||
+                        '새 변수 저장에 실패했습니다.';
+                    modal.showErrorAlert("에러", errorMsg);
+                    return false;
                 }
             }
 
-            // 수정된 기존 행 + 삭제: update API 호출
+            // ④ 수정된 기존 행(밀린 시작 자리수 · 순서 포함) + 삭제된 기존 행 → POST /map/variables/update (새 줄은 절대 넣지 않음)
+            const modifiedRows = varsAfterCheck.filter(v => {
+                if (v.isNew) return false;
+                const orig = originalMap.get(v.id);
+                if (!orig) return false;
+                return EDITABLE_FIELDS.some(f => v[f] !== orig[f]);
+            });
+
             let updateResult = null;
             if (modifiedRows.length > 0 || deletedIds.length > 0) {
                 const updatePayload = {
                     pn,
                     user: userId,
-                    updated: modifiedRows.map(v => toPayload(v, false)),
+                    updated: modifiedRows.map(v => toUpdatePayload(v)),
                     deleted: deletedIds,
                 };
                 updateResult = await updateMapVariables.mutateAsync(updatePayload);
                 if (!(String(updateResult?.success) === '777' || updateResult?.success === true)) {
-                    updateSuccess = false;
-                    const errorMsg = updateResult?.errortext || updateResult?.errorcontent || updateResult?.message;
-                    if (errorMsg) {
-                        modal.showErrorAlert("에러", errorMsg);
-                        return false;
-                    }
+                    const errorMsg =
+                        updateResult?.message ||
+                        updateResult?.resultjson?.errorcontent ||
+                        updateResult?.errorcontent ||
+                        updateResult?.errortext ||
+                        '맵 변경사항 저장에 실패했습니다.';
+                    modal.showErrorAlert("에러", errorMsg);
+                    return false;
                 }
             }
 
-            if (createSuccess && updateSuccess) {
-                setDeletedIds([]);
-                setIsForceDirty(false); // 저장 성공 시 리셋
-                await loadData();
-                try {
-                    await syncMap.mutateAsync({ user: userId, pn });
-                } catch (err) {
-                    console.error("Map sync error:", err);
-                }
-                if (showSuccessModal) {
-                    const extraMessages = updateResult?.resultjson?.messages;
-                    if (Array.isArray(extraMessages) && extraMessages.length > 0) {
-                        modal.showAlert("알림", extraMessages.join('\n'));
-                    } else {
-                        modal.showAlert("알림", "저장되었습니다.");
-                    }
-                }
-                return true;
-            } else {
-                modal.showErrorAlert("에러", "저장에 실패했습니다.");
-                return false;
+            // ⑤ 모두 성공 → POST /read 로 맵 새로고침 (새 줄이 id 를 받아 변수명 잠금으로 전환)
+            setDeletedIds([]);
+            setNewRowErrors({});
+            setIsForceDirty(false);
+            await loadData();
+            try {
+                await syncMap.mutateAsync({ user: userId, pn });
+            } catch (err) {
+                console.error("Map sync error:", err);
             }
+            if (showSuccessModal) {
+                const extraMessages = updateResult?.resultjson?.messages;
+                if (Array.isArray(extraMessages) && extraMessages.length > 0) {
+                    modal.showAlert("알림", extraMessages.join('\n'));
+                } else {
+                    modal.showAlert("알림", "저장되었습니다.");
+                }
+            }
+            return true;
         } catch (e) {
             console.error('저장 오류:', e);
             modal.showErrorAlert("에러", "저장 중 오류가 발생했습니다.");
@@ -599,6 +848,9 @@ const MapManagementPage = () => {
     };
 
     const handleSave = () => {
+        if (typeof document !== 'undefined' && document.activeElement && typeof document.activeElement.blur === 'function') {
+            document.activeElement.blur();
+        }
         modal.showConfirm("알림", "변경사항을 저장하시겠습니까?", {
             btns: [
                 { title: "취소", click: () => { } },
@@ -724,17 +976,17 @@ const MapManagementPage = () => {
                 // 변경 무시: 원본 데이터로 되돌림
                 setVariables(originalVariables.map(v => ({ ...v })));
                 setDeletedIds([]);
+                setNewRowErrors({});
                 setSelectedVariableId(null);
                 setSidebarSearchQuery('');
                 setActiveTab(targetTab);
             } else if (action === "saveThenGo") {
                 const success = await executeSave(false);
-                console.log(success); //todo 아직 에러코드 적용 X
-                //if (success) {
-                setSelectedVariableId(null);
-                setSidebarSearchQuery('');
-                setActiveTab(targetTab);
-                // }
+                if (success) {
+                    setSelectedVariableId(null);
+                    setSidebarSearchQuery('');
+                    setActiveTab(targetTab);
+                }
             }
         } else {
             setActiveTab(targetTab);
@@ -753,6 +1005,9 @@ const MapManagementPage = () => {
     const contextValue = useMemo(() => ({
         variables,
         setVariables,
+        originalMap,
+        newRowErrors,
+        clearFieldError,
         editingRowId,
         setEditingRowId,
         editingField,
@@ -765,7 +1020,7 @@ const MapManagementPage = () => {
         moveVariable,
         setIsForceDirty,
         refreshData: () => setRefreshKey(prev => prev + 1)
-    }), [variables, editingRowId, editingField, isDetailed, handleAddVariable, handleDeleteVariable, moveVariable, setIsForceDirty]);
+    }), [variables, setVariables, originalMap, newRowErrors, clearFieldError, editingRowId, editingField, isDetailed, handleAddVariable, handleDeleteVariable, moveVariable, setIsForceDirty]);
 
     // ── 렌더 ──
     return (
