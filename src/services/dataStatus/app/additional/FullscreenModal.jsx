@@ -4,6 +4,7 @@ import { X, BarChart2, BarChartHorizontal, Layers, Percent, LineChart, PieChart,
 import KendoChart from '../../components/KendoChart';
 import './FullscreenModal.css';
 import { CHART_THEME_OPTIONS } from '../../constants/chartThemes';
+import { sanitizeRichHtml } from '@/common/utils/sanitizeHtml';
 
 const toRechartsData = (resultjson, activeDataType) => {
     if (!resultjson) return { data: [], series: [] };
@@ -903,7 +904,7 @@ const FullscreenModal = ({
               `}</style>
 
                             {resultData.html ? (
-                                <div dangerouslySetInnerHTML={{ __html: resultData.html }} />
+                                <div dangerouslySetInnerHTML={{ __html: sanitizeRichHtml(resultData.html, { allowStyleTag: true }) }} />
                             ) : (
                                 <table className="cross-table fullscreen-table" style={{ width: "max-content", tableLayout: "fixed", margin: 0 }}>
                                     <thead>

@@ -3,6 +3,7 @@ import { useSearchParams } from 'react-router-dom';
 import { DpRequestPageApi } from '../dpRequest/DpRequestPageApi';
 import { AiReportPageApi } from './AiReportPageApi';
 import { getSpss } from '../../common/spssName';
+import { sanitizeRichHtml } from '@/common/utils/sanitizeHtml';
 
 export default function SingleCrosstabViewerPage() {
     const [searchParams] = useSearchParams();
@@ -381,9 +382,9 @@ export default function SingleCrosstabViewerPage() {
                     {errorMsg}
                 </div>
             ) : (
-                <div 
+                <div
                     className="single-styled-table-container hsrt-styled-table-container"
-                    dangerouslySetInnerHTML={{ __html: tableHtml }}
+                    dangerouslySetInnerHTML={{ __html: sanitizeRichHtml(tableHtml, { allowStyleTag: true }) }}
                 />
             )}
         </div>

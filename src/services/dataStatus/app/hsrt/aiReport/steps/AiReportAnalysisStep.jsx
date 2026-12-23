@@ -5,6 +5,7 @@ import { DpRequestPageApi } from '../../dpRequest/DpRequestPageApi';
 import { AiReportPageApi } from '../AiReportPageApi';
 import KendoChart from '@/services/dataStatus/components/KendoChart';
 import { getSpss } from '../../../common/spssName';
+import { sanitizeRichHtml, sanitizeCssText } from '@/common/utils/sanitizeHtml';
 
 const CHART_THEME_OPTIONS = [
     { id: 'default', name: '기본 테마', preview: ['var(--srt-primary-600)', '#7c3aed', '#db2777', '#ca8a04', '#16a34a'] },
@@ -636,8 +637,8 @@ const AiReportAnalysisStep = ({
         if (rawHtml) {
             return (
                 <div className="proof-table-container hsrt-styled-table-container" style={{ overflowX: 'auto', maxHeight: '420px' }}>
-                    {styleCss && <style dangerouslySetInnerHTML={{ __html: styleCss }} />}
-                    <div dangerouslySetInnerHTML={{ __html: rawHtml }} />
+                    {styleCss && <style dangerouslySetInnerHTML={{ __html: sanitizeCssText(styleCss) }} />}
+                    <div dangerouslySetInnerHTML={{ __html: sanitizeRichHtml(rawHtml, { allowStyleTag: true }) }} />
                 </div>
             );
         }

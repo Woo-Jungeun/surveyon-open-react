@@ -8,7 +8,7 @@ import { modalContext } from "@/components/common/Modal.jsx";
 import { AES256 } from "@/common/utils/AES256"
 import { useNavigate, useLocation } from "react-router-dom";
 import { persistor } from "@/common/redux/store/StorePersist.jsx";
-import { getLoginRedirectPath, getFirstCustomerMenuPath, MASTER_GROUP_CODE, MASTER_USER_ID } from "@/common/utils/customerDomain";
+import { getLoginRedirectPath, getFirstCustomerMenuPath, MASTER_GROUP_CODE, MASTER_USER_ID, sanitizeRedirectPath } from "@/common/utils/customerDomain";
 
 export function LoginApi() {
     const dispatch = useDispatch();
@@ -38,7 +38,7 @@ export function LoginApi() {
                     return out;
                 };
                 if (String(res?.success) === '777') {
-                    const from = location.state?.from || "/";
+                    const from = sanitizeRedirectPath(location.state?.from, "/");
                     const originalState = location.state?.originalState;
 
                     // 성공 처리: 스토어/쿠키/세션 동기화
@@ -58,11 +58,10 @@ export function LoginApi() {
                     const rawEmpShowMenu = res?.show_menus ?? res?.showmenu ?? info?.showmenu ?? "";
                     const empShowMenu = Array.isArray(rawEmpShowMenu) ? rawEmpShowMenu.join(",") : String(rawEmpShowMenu || "").trim();
                     const isMaster = Boolean(
-                        res?.isMaster ||
-                        info?.isMaster ||
+                        res?.isMaster === true ||
+                        info?.isMaster === true ||
                         resolvedUserId === MASTER_USER_ID ||
-                        resolvedGroupCode === MASTER_GROUP_CODE ||
-                        empShowMenu.toUpperCase() === "ALL"
+                        resolvedGroupCode === MASTER_GROUP_CODE
                     );
                     if (resolvedGroupCode) {
                         sessionStorage.setItem("groupcode", resolvedGroupCode);
@@ -87,8 +86,9 @@ export function LoginApi() {
                             isMaster,
                         })
                     );
-                    // 2) 쿠키 저장 (로그인키 & X-Auth-Token)
-                    const cookieOptions = { path: "/", sameSite: "Lax" }; // 필요시 secure:true
+                    // 2) 쿠키 저장 (P 서버 CSRF 704 방지를 위해 TOKEN ↔ X-Auth-Token 동일 값 유지, HttpOnly=false + Secure=isHttps + SameSite=Lax)
+                    const isHttps = typeof window !== "undefined" && window.location.protocol === "https:";
+                    const cookieOptions = { path: "/", sameSite: "Lax", secure: isHttps };
                     const authToken = String(
                         res?.token ||
                         res?.Token ||
@@ -99,11 +99,10 @@ export function LoginApi() {
                         loginkey ||
                         ""
                     ).trim();
-                    if (loginkey) {
-                        setCookie("TOKEN", String(loginkey).trim(), cookieOptions);
-                    }
-                    if (authToken) {
-                        setCookie("X-Auth-Token", authToken, cookieOptions);
+                    const finalToken = String(authToken || loginkey || "").trim();
+                    if (finalToken) {
+                        setCookie("TOKEN", finalToken, cookieOptions);
+                        setCookie("X-Auth-Token", finalToken, cookieOptions);
                     }
                     localStorage.removeItem("hsrtCustomerState");
 
@@ -145,10 +144,9 @@ export function LoginApi() {
                     const groupcode = res.groupcode || "";
                     const resolvedCsUserId = String(v?.user ?? "").trim();
                     const isCsMaster = Boolean(
-                        res?.isMaster ||
+                        res?.isMaster === true ||
                         resolvedCsUserId === MASTER_USER_ID ||
-                        groupcode === MASTER_GROUP_CODE ||
-                        String(showmenu || "").trim().toUpperCase() === "ALL"
+                        groupcode === MASTER_GROUP_CODE
                     );
                     const page_title = res.page_title || "";
 
@@ -194,10 +192,12 @@ export function LoginApi() {
                     );
 
                     // 2) 쿠키(토큰) 저장
-                    const cookieOptions = { path: "/", sameSite: "Lax" }; // 필요시 secure:true
-                    if (tokenStr) {
-                        setCookie("TOKEN", tokenStr, cookieOptions);
-                        setCookie("X-Auth-Token", tokenStr, cookieOptions);
+                    const isHttps = typeof window !== "undefined" && window.location.protocol === "https:";
+                    const cookieOptions = { path: "/", sameSite: "Lax", secure: isHttps };
+                    const trimmedCsToken = String(tokenStr || "").trim();
+                    if (trimmedCsToken) {
+                        setCookie("TOKEN", trimmedCsToken, cookieOptions);
+                        setCookie("X-Auth-Token", trimmedCsToken, cookieOptions);
                     }
 
                     // 3) 이동 처리 (H-SRT고객은 지정된 첫 번째 권한 메뉴로 바로 이동)
@@ -218,7 +218,7 @@ export function LoginApi() {
 
                     let finalPath = targetPath;
                     if (groupcode !== "999999991") {
-                        finalPath = location.state?.from || targetPath;
+                        finalPath = sanitizeRedirectPath(location.state?.from, targetPath);
                     }
                     navigate(finalPath, { replace: true, state: originalState });
                 } else {
@@ -248,6 +248,8 @@ export function LoginApi() {
                 localStorage.removeItem("X-Auth-Token"); // 혹시 모르니 로컬스토리지도 삭제
                 sessionStorage.removeItem("openai_balance");
                 localStorage.removeItem("hsrtCustomerState"); // 고객 세션 복원 데이터 삭제
+                localStorage.removeItem("dp_preview_payload");
+                localStorage.removeItem("manual_preview_data");
                 v?.options?.onSuccess?.();
             },
             onError: (_, v) => {
@@ -270,9 +272,18 @@ export function LoginApi() {
         {
             onSuccess: async (res) => {
                 try {
-                    if (res?.errorCode === "704") {
-                        // 세션 만료 또는 유효하지 않음 -> 로그아웃 처리
-                        const isCustomer = sessionStorage.getItem("groupcode") === "999999991";
+                    const code = String(res?.errorCode || res?.success || "");
+                    const rj = res?.resultjson || res;
+                    const explicitValid = rj?.Valid ?? rj?.valid;
+                    const isInvalid =
+                        code === "704" ||
+                        code === "402" ||
+                        explicitValid === false ||
+                        (res?.success !== undefined && String(res.success) !== "777");
+
+                    if (isInvalid) {
+                        // 세션 만료·무효(704) 또는 외부 IP 차단(402) -> 로그아웃 처리
+                        const isCustomer = String(sessionStorage.getItem("groupcode") || "").startsWith("99999999");
                         await persistor.purge();
                         removeCookie("TOKEN", { path: "/" });
                         removeCookie("X-Auth-Token", { path: "/" });

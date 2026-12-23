@@ -142,9 +142,11 @@ apiAxios.interceptors.request.use(
             config.headers["X-Auth-Token"] = xAuthToken;
         }
 
-        // X-User-Id 헤더 추가
+        // X-User-Id 헤더 추가 (인증된 Redux userId 최우선, 비로그인 상태에서 sessionStorage 임의 주입 차단)
         const state = store.getState();
-        const userId = state?.auth?.user?.userId || sessionStorage.getItem("userId");
+        const reduxUserId = state?.auth?.isLogin ? state?.auth?.user?.userId : "";
+        const fallbackSessionUserId = token ? sessionStorage.getItem("userId") : "";
+        const userId = String(reduxUserId || fallbackSessionUserId || "").trim();
         if (userId) {
             config.headers["X-User-Id"] = userId;
         }
@@ -204,14 +206,24 @@ function deleteCookie(name, { path = "/", domain } = {}) {
         (domain ? `; Domain=${domain}` : "");
 }
 
+function clearAuthClientStorage() {
+    deleteCookie("TOKEN", { path: "/" });
+    deleteCookie("X-Auth-Token", { path: "/" });
+    localStorage.removeItem("X-Auth-Token");
+    localStorage.removeItem("hsrtCustomerState");
+    localStorage.removeItem("dp_preview_payload");
+    localStorage.removeItem("manual_preview_data");
+}
+
 apiAxios.interceptors.response.use(function (response) {
     const { status, data, headers, config } = response;
     if (data instanceof Blob || config?.responseType === 'blob') {
         return response;
     }
+    const isLoginEndpoint = String(config?.url || "").includes("/Login/");
     if (String(data?.success) !== '777') {
         if (String(data?.success) === '710') {
-            deleteCookie("TOKEN")
+            clearAuthClientStorage();
             persistor.purge();
             // return { data: { status: data?.success, message: "로그인을 다시 해주세요." } };
         } else if (["401", "402", "701", "702", "703"].includes(String(data?.success))) {
@@ -219,17 +231,15 @@ apiAxios.interceptors.response.use(function (response) {
             return { data: { status: "오류", message: data?.message } };
         }
     }
-    if (data.errorCode === "704") {
+    if ((data?.errorCode === "704" || String(data?.success) === "704") && !isLoginEndpoint) {
         // 세션 만료 또는 유효하지 않음 -> 로그아웃 처리
+        const __wasCs = (sessionStorage.getItem("groupcode") || "").startsWith("99999999");
         persistor.purge();
-        deleteCookie("TOKEN", { path: "/" });
-        deleteCookie("X-Auth-Token", { path: "/" });
-        const __wasCs = sessionStorage.getItem("groupcode") === "999999991";
+        clearAuthClientStorage();
         sessionStorage.clear();
-        localStorage.removeItem("hsrtCustomerState");
         window.location.href = getLoginRedirectPath(__wasCs);
     }
-    if (data.errorCode === "404") {
+    if (data?.errorCode === "404") {
         // url Not Found 화면 이동(NS_ER_CT_01: url 찾을 수 없음)
         window.location.href = '/pageNotFound/PageNotFound'
     }
@@ -243,22 +253,21 @@ apiAxios.interceptors.response.use(function (response) {
 
     try {
         const { status, data, headers, config } = error.response || {};
+        const isLoginEndpoint = String(config?.url || "").includes("/Login/");
 
-        if (status === 401) {
+        if (status === 401 && !isLoginEndpoint) {
             // 세션 만료 또는 유효하지 않음 -> 로그아웃 처리
+            const __wasCs = (sessionStorage.getItem("groupcode") || "").startsWith("99999999");
             await persistor.purge();
-            deleteCookie("TOKEN", { path: "/" });
-            deleteCookie("X-Auth-Token", { path: "/" });
-            const __wasCs = sessionStorage.getItem("groupcode") === "999999991";
+            clearAuthClientStorage();
             sessionStorage.clear();
-            localStorage.removeItem("hsrtCustomerState");
             window.location.href = getLoginRedirectPath(__wasCs);
             return Promise.reject(error);
         }
 
         if (String(data?.success) !== '777') {
             if (String(data?.success) === '710') {
-                deleteCookie("TOKEN");
+                clearAuthClientStorage();
                 persistor.purge();
             } else if (["401", "402", "701", "702", "703"].includes(String(data?.success))) {
                 return { data: { status: "오류", message: data?.message } };

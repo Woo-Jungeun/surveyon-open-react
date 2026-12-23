@@ -103,33 +103,54 @@ export const MASTER_USER_ID = "onmaster";
 export const MASTER_GROUP_CODE = "12345678";
 
 /**
- * 현재 로그인 사용자가 마스터 계정(onmaster / groupcode === "12345678" / isMaster === true / showmenu === "ALL")인지 판별
+ * 로그인 후 리다이렉트 경로 검증 (Open Redirect 및 프로토콜 상대경로 //, 백슬래시 \ 우회 차단)
  */
-export function isMasterAccount(userOrAuth) {
+export function sanitizeRedirectPath(rawPath, fallback = "/") {
+    if (typeof rawPath !== "string") return fallback;
+    const trimmed = rawPath.trim();
+    if (
+        !trimmed ||
+        !trimmed.startsWith("/") ||
+        trimmed.startsWith("//") ||
+        trimmed.includes("\\") ||
+        /[\u0000-\u001F\u007F]/.test(trimmed)
+    ) {
+        return fallback;
+    }
+    return trimmed;
+}
+
+/**
+ * 현재 로그인 사용자가 H-SRT 고객 계정(groupcode 99999999% 또는 userGroup === "H-SRT고객")인지 판별
+ */
+export function isCustomerAccount(userOrAuth) {
     const userObj = userOrAuth?.user ? userOrAuth.user : userOrAuth;
-    const userId = String(
-        userObj?.userId ||
-        (typeof sessionStorage !== "undefined" ? sessionStorage.getItem("userId") : "") ||
-        ""
-    ).trim();
-    if (userId === MASTER_USER_ID) return true;
-
-    if (userObj?.isMaster === true) return true;
-
     const groupCode = String(
         userObj?.groupCode ||
         userObj?.groupcode ||
         (typeof sessionStorage !== "undefined" ? sessionStorage.getItem("groupcode") : "") ||
         ""
     ).trim();
-    if (groupCode === MASTER_GROUP_CODE) return true;
+    if (groupCode.startsWith("99999999")) return true;
+    if (String(userObj?.userGroup || "").trim() === "H-SRT고객") return true;
+    return false;
+}
 
-    const showMenu = String(
-        userObj?.showmenu ||
-        (typeof sessionStorage !== "undefined" ? sessionStorage.getItem("showmenu") : "") ||
-        ""
-    ).trim().toUpperCase();
-    if (showMenu === "ALL") return true;
+/**
+ * 현재 로그인 사용자가 마스터 계정(onmaster / GroupCode === "12345678")인지 판별
+ * - 표준 보안 지침(0-2항): DevTools sessionStorage 단독 변조나 단순 showmenu === "ALL"로는 마스터 권한을 부여하지 않음
+ */
+export function isMasterAccount(userOrAuth) {
+    const userObj = userOrAuth?.user ? userOrAuth.user : userOrAuth;
+    if (!userObj || typeof userObj !== "object") return false;
+
+    const userId = String(userObj?.userId || "").trim();
+    if (userId === MASTER_USER_ID) return true;
+
+    if (userObj?.isMaster === true) return true;
+
+    const groupCode = String(userObj?.groupCode || userObj?.groupcode || "").trim();
+    if (groupCode === MASTER_GROUP_CODE) return true;
 
     return false;
 }

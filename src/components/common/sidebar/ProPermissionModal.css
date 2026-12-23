@@ -732,3 +732,20 @@ body:has(.pp-modal-overlay) .k-grid-header,
 .pp-modal-container .k-grid-header {
     border-bottom: 1px solid #e5e7eb !important;
 }
+
+/* 프로젝트 권한 관리 그리드 스크롤바 기본 회색 고정 */
+.pp-modal-container ::-webkit-scrollbar-track {
+    background: #f8fafc !important;
+    border-radius: 4px;
+}
+
+.pp-modal-container ::-webkit-scrollbar-thumb {
+    background: #cbd5e1 !important;
+    border-radius: 4px;
+    border: none !important;
+}
+
+.pp-modal-container ::-webkit-scrollbar-thumb:hover,
+.pp-modal-container ::-webkit-scrollbar-thumb:active {
+    background: #94a3b8 !important;
+}

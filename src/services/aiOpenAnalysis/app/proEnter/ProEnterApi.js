@@ -42,7 +42,8 @@ export function ProEnterApi() {
     // POF 조회 API (h-pro api : Vite 프록시 경유)
     const getPofInfo = useMutation(
         async (pofNumber) => {
-            const url = `/api/pofInfo?pofNumber=${pofNumber}`;
+            const safePof = encodeURIComponent(String(pofNumber ?? "").trim());
+            const url = `/api/pofInfo?pofNumber=${safePof}`;
             const res = await axios.post(url, {}, {
                 headers: {
                     'apikey': 'xDhxuxOyYA11l8GOKT1D7ixLMM5nriduk3Wx8j7YadswCPii8P35DMEQE9i7ALElIQaM/DT9OELQM3oYx+MatQLiRYU1hlFM+b0k9t/+hbc='

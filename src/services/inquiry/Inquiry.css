@@ -173,8 +173,8 @@
 
 .inquiry-search input:focus {
     outline: none;
-    border-color: var(--primary-border, #6b7fbf);
-    box-shadow: 0 0 0 3px color-mix(in srgb, var(--primary-color), transparent 90%);
+    border-color: var(--primary-border, #6b7fbf) !important;
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--primary-color, #6b7fbf), transparent 88%) !important;
 }
 
 .inquiry-search-btn {
@@ -610,9 +610,9 @@
 .iw-input:focus,
 .iw-textarea:focus {
     outline: none;
-    border-color: var(--primary-border, #6b7fbf);
+    border-color: var(--primary-border, #6b7fbf) !important;
     background: white;
-    box-shadow: 0 0 0 4px color-mix(in srgb, var(--primary-color), transparent 90%);
+    box-shadow: 0 0 0 4px color-mix(in srgb, var(--primary-color, #6b7fbf), transparent 88%) !important;
 }
 
 .iw-textarea {
@@ -1278,6 +1278,12 @@
     color: #334155;
 }
 
+.id-answer-input:focus {
+    outline: none;
+    border-color: var(--primary-border, #6b7fbf) !important;
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--primary-color, #6b7fbf), transparent 88%) !important;
+}
+
 .id-btn-register {
     background: var(--primary-color, #6b7fbf);
     color: white;
@@ -1471,6 +1477,12 @@
     font-size: 15px;
     line-height: 1.6;
     color: #334155;
+}
+
+.id-answer-input:focus {
+    outline: none;
+    border-color: var(--primary-border, #6b7fbf) !important;
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--primary-color, #6b7fbf), transparent 88%) !important;
 }
 
 .id-btn-register {

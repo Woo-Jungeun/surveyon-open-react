@@ -21,7 +21,7 @@ const TokenUsageGrid = ({ data }) => {
     // 컬럼 정의
     // allowHide: false 와 width 미지정 컬럼(프로젝트명)을 통해 가변 너비 확보 및 레이아웃 꽉 채움 유지
     const [columns, setColumns] = useState([
-        { field: "no", title: "순번", show: true, width: "60px", allowHide: false, align: "center" },
+        { field: "no", title: "순번", show: true, width: "85px", allowHide: false, align: "center" },
         { field: "projectpof", title: "프로젝트POF", show: true, width: "150px", align: "center" },
         { field: "projectnum", title: "프로젝트번호", show: true, width: "150px", align: "center" },
         { field: "projectname", title: "프로젝트명", show: true, allowHide: false, align: "center" },

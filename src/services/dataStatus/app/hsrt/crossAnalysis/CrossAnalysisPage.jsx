@@ -13,6 +13,7 @@ import { saveAs } from '@progress/kendo-file-saver';
 import { CHART_THEME_OPTIONS } from '../../../constants/chartThemes';
 import { modalContext } from "@/components/common/Modal.jsx";
 import useUpdateHistory from '@/hooks/useUpdateHistory';
+import { sanitizeRichHtml, sanitizeCssText } from '@/common/utils/sanitizeHtml';
 import DataHeader from "@/services/dataStatus/components/DataHeader";
 import { PageSizeSelector } from "@/services/dataStatus/components/SideBar";
 import { DropDownList } from '@progress/kendo-react-dropdowns';
@@ -1972,45 +1973,45 @@ const BannerBlock = React.memo(({ banner, index, isLast, showN, showPct, decimal
                         (Array.isArray(banner.optionBadges) && banner.optionBadges.length > 0) ||
                         banner.baseMismatchInfo?.hasMismatch
                     ) && (
-                        <div style={{ display: 'inline-flex', alignItems: 'center', gap: '5px', flexWrap: 'wrap' }}>
-                            {(banner.optionBadges || []).map((badge, bIdx) => (
-                                <span
-                                    key={bIdx}
-                                    style={{
-                                        fontSize: '11.5px',
-                                        fontWeight: 600,
-                                        padding: '3px 10px',
-                                        borderRadius: '999px',
-                                        background: '#f1f5f9',
-                                        color: '#475569',
-                                        border: '1px solid #e2e8f0',
-                                        lineHeight: 1.3,
-                                        userSelect: 'none'
-                                    }}
-                                >
-                                    {badge}
-                                </span>
-                            ))}
-                            {banner.baseMismatchInfo?.hasMismatch && !(banner.optionBadges || []).some(b => String(b).includes('Base 불일치')) && (
-                                <span
-                                    title={banner.baseMismatchInfo.tooltip}
-                                    style={{
-                                        fontSize: '11.5px',
-                                        fontWeight: 700,
-                                        padding: '3px 10px',
-                                        borderRadius: '999px',
-                                        background: '#fffbeb',
-                                        color: '#b45309',
-                                        border: '1px solid #fde68a',
-                                        lineHeight: 1.3,
-                                        userSelect: 'none'
-                                    }}
-                                >
-                                    Base 불일치
-                                </span>
-                            )}
-                        </div>
-                    )}
+                            <div style={{ display: 'inline-flex', alignItems: 'center', gap: '5px', flexWrap: 'wrap' }}>
+                                {(banner.optionBadges || []).map((badge, bIdx) => (
+                                    <span
+                                        key={bIdx}
+                                        style={{
+                                            fontSize: '11.5px',
+                                            fontWeight: 600,
+                                            padding: '3px 10px',
+                                            borderRadius: '999px',
+                                            background: '#f1f5f9',
+                                            color: '#475569',
+                                            border: '1px solid #e2e8f0',
+                                            lineHeight: 1.3,
+                                            userSelect: 'none'
+                                        }}
+                                    >
+                                        {badge}
+                                    </span>
+                                ))}
+                                {banner.baseMismatchInfo?.hasMismatch && !(banner.optionBadges || []).some(b => String(b).includes('Base 불일치')) && (
+                                    <span
+                                        title={banner.baseMismatchInfo.tooltip}
+                                        style={{
+                                            fontSize: '11.5px',
+                                            fontWeight: 700,
+                                            padding: '3px 10px',
+                                            borderRadius: '999px',
+                                            background: '#fffbeb',
+                                            color: '#b45309',
+                                            border: '1px solid #fde68a',
+                                            lineHeight: 1.3,
+                                            userSelect: 'none'
+                                        }}
+                                    >
+                                        Base 불일치
+                                    </span>
+                                )}
+                            </div>
+                        )}
                 </div>
                 {/* 1. Data Grid (Moved up) */}
                 <div style={{ background: '#fff', borderRadius: '10px', border: '1px solid #e2e8f0', padding: 0, overflow: 'hidden', boxShadow: '0 1px 2px rgba(0,0,0,0.05)', display: 'flex', flexDirection: 'column', flexShrink: 0 }}>
@@ -2021,7 +2022,8 @@ const BannerBlock = React.memo(({ banner, index, isLast, showN, showPct, decimal
                     {isGridOpen && (
                         <div style={{ flex: 1, minHeight: 0 }}>
                             <iframe
-                                srcDoc={`<!doctype html><html style="margin:0;padding:0;overflow:hidden;"><head><meta charset="utf-8"/><style>html,body{margin:0;padding:0;box-sizing:border-box;} ${styleCss || ''}</style></head><body style="margin: 0; padding: 0 12px 12px 0; background: transparent; overflow-x: auto; overflow-y: hidden; box-sizing: border-box; font-family: sans-serif;">${banner.html || ''}</body></html>`}
+                                sandbox="allow-same-origin"
+                                srcDoc={`<!doctype html><html style="margin:0;padding:0;overflow:hidden;"><head><meta charset="utf-8"/><style>html,body{margin:0;padding:0;box-sizing:border-box;} ${sanitizeCssText(styleCss || '')}</style></head><body style="margin: 0; padding: 0 12px 12px 0; background: transparent; overflow-x: auto; overflow-y: hidden; box-sizing: border-box; font-family: sans-serif;">${sanitizeRichHtml(banner.html || '', { allowStyleTag: true })}</body></html>`}
                                 style={{ width: '100%', height: 'auto', border: 'none', overflow: 'hidden' }}
                                 title={`table-${banner.id}`}
                                 onLoad={(e) => {

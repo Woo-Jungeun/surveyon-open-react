@@ -855,6 +855,8 @@
     z-index: 100080 !important;
 }
 
+html body .k-animation-container .k-popup.k-dropdownlist-popup.osa-kendo-popup,
+html body .k-animation-container .k-list-container.osa-kendo-popup,
 .k-popup.k-dropdownlist-popup.osa-kendo-popup {
     padding: 6px !important;
     margin-top: 4px !important;

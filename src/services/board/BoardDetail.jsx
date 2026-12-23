@@ -1,4 +1,5 @@
 import React, { useEffect, useState, useContext } from 'react';
+import { sanitizeRichHtml } from '@/common/utils/sanitizeHtml';
 import { useParams, useNavigate, useLocation } from 'react-router-dom';
 import { ArrowLeft, Calendar, Eye, User, Home, List } from 'lucide-react';
 import './Board.css';
@@ -154,7 +155,7 @@ const BoardDetail = () => {
                 </div>
 
                 <div className="bd-body">
-                    <div dangerouslySetInnerHTML={{ __html: detailData.content }} />
+                    <div dangerouslySetInnerHTML={{ __html: sanitizeRichHtml(detailData.content) }} />
                 </div>
 
                 <div className="bd-footer">

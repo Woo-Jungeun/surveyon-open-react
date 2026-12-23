@@ -6,6 +6,7 @@ import { saveAs } from '@progress/kendo-file-saver';
 import { CHART_THEME_OPTIONS } from '../../constants/chartThemes';
 import { useSelector } from 'react-redux';
 import { DpRequestPageApi } from '../hsrt/dpRequest/DpRequestPageApi';
+import { sanitizeRichHtml } from '@/common/utils/sanitizeHtml';
 
 const toRechartsData = (resultjson, activeDataType) => {
     if (!resultjson) return { data: [], series: [] };
@@ -986,7 +987,7 @@ export const ResultSectionBlock = ({
                     }
                 `}</style>
                                             {resultData.html ? (
-                                                <div dangerouslySetInnerHTML={{ __html: resultData.html }} />
+                                                <div dangerouslySetInnerHTML={{ __html: sanitizeRichHtml(resultData.html, { allowStyleTag: true }) }} />
                                             ) : (
                                                 <table className="cross-table" style={{ width: "max-content", tableLayout: "fixed", margin: 0 }}>
                                                     <thead>

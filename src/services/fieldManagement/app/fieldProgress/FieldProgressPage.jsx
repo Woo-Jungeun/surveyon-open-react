@@ -13,6 +13,7 @@ import '@progress/kendo-theme-default/dist/all.css';
 import { CHART_THEME_OPTIONS } from '@/services/dataStatus/constants/chartThemes';
 import { useSelector } from 'react-redux';
 import { FieldProgressPageApi } from './FieldProgressPageApi';
+import { sanitizeRichHtml } from '@/common/utils/sanitizeHtml';
 import OverviewVariablePopup from './OverviewVariablePopup';
 import { RecodingPageApi } from '@/services/dataStatus/app/recoding/RecodingPageApi';
 import { Settings } from 'lucide-react';
@@ -859,7 +860,7 @@ const AggregationCard = memo(({ q, paletteId, setPaletteId, onDisplayModeChange,
             </div>
             <div className="agg-card-body">
                 {q.html ? (
-                    <div className="agg-table-container" style={{ background: '#fff', padding: 0, boxSizing: 'border-box' }} dangerouslySetInnerHTML={{ __html: q.html }} />
+                    <div className="agg-table-container" style={{ background: '#fff', padding: 0, boxSizing: 'border-box' }} dangerouslySetInnerHTML={{ __html: sanitizeRichHtml(q.html, { allowStyleTag: true }) }} />
                 ) : (
                     <div className="agg-table-container">
                         <table className="agg-table">

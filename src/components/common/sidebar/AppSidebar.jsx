@@ -106,6 +106,11 @@ const AppSidebar = ({ service, onOpenProjectModal, id = "app-sidebar", ...restSi
     } else {
       loadAndApplySavedBrandTheme(null, auth?.user?.userId);
     }
+    return () => {
+      if (typeof window !== "undefined" && !(window.location?.pathname || "").startsWith("/data_status")) {
+        loadAndApplySavedBrandTheme(null);
+      }
+    };
   }, [currentMode, projectnum, mergePn, auth?.user?.userId]);
 
   // =========================================================

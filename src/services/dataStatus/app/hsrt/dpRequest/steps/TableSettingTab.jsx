@@ -11,6 +11,7 @@ import BrandThemeModal, {
     normalizeTableThemeJson
 } from "@/services/dataStatus/app/menuBar/BrandThemeModal.jsx";
 import { fetchProjectBrandThemeFromApi } from "@/services/dataStatus/app/menuBar/BrandThemeApi.js";
+import { sanitizeRichHtml, sanitizeCssText } from '@/common/utils/sanitizeHtml';
 
 const ColorInput = React.memo(({ value, onChange, width = '105px', textWidth = '65px', padding = '3px 6px', gap = '6px' }) => {
     const [localValue, setLocalValue] = useState(value || '');
@@ -742,14 +743,14 @@ const TableSettingTab = ({ settings, setSettings, onUnsavedChange, onThemeImport
                             margin: 0;
                             overflow: auto !important;
                         }
-                        ${data.css || ''}
+                        ${sanitizeCssText(data.css || '')}
                         body table, table {
                             margin: 18px auto !important;
                             border-collapse: collapse !important;
                         }
                         ${highlightCss}
                     `;
-                    bodyEl.innerHTML = data.html || '';
+                    bodyEl.innerHTML = sanitizeRichHtml(data.html || '', { allowStyleTag: true });
                     bindCellEvents();
                 } else {
                     doc.open();
@@ -765,7 +766,7 @@ const TableSettingTab = ({ settings, setSettings, onUnsavedChange, onThemeImport
                                     margin: 0;
                                     overflow: auto !important;
                                 }
-                                ${data.css || ''}
+                                ${sanitizeCssText(data.css || '')}
                                 body table, table { 
                                     margin: auto !important; 
                                     border-collapse: collapse !important;
@@ -774,7 +775,7 @@ const TableSettingTab = ({ settings, setSettings, onUnsavedChange, onThemeImport
                             </style>
                         </head>
                         <body id="preview-body" style="margin: 0; padding: 16px; background-color: transparent; display: flex; flex-direction: column; justify-content: center; align-items: center; min-height: 100%; box-sizing: border-box;">
-                            ${data.html || ''}
+                            ${sanitizeRichHtml(data.html || '', { allowStyleTag: true })}
                         </body>
                         </html>
                     `);

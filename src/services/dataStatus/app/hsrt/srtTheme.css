@@ -484,10 +484,8 @@ html[data-srt-brand] body:not(:has(.ps-modal-overlay)):not(:has(.pp-modal-overla
    - 확인 버튼: k-button-solid-primary 및 btnM
    - 취소 버튼: btnTxt.type01
    -------------------------------------------------------------------------- */
-html[data-srt-brand] .modal .iconNoti::before,
 html[data-srt-brand] .data-dashboard-theme.modal .iconNoti::before,
-html[data-srt-brand] .modal.data-dashboard-theme .iconNoti::before,
-html[data-srt-brand] .cmn_popup .iconNoti::before {
+html[data-srt-brand] .modal.data-dashboard-theme .iconNoti::before {
     content: '' !important;
     display: inline-block !important;
     width: 32px !important;
@@ -503,16 +501,11 @@ html[data-srt-brand] .cmn_popup .iconNoti::before {
 html[data-srt-brand] .data-dashboard-theme.modal .k-button-solid-primary,
 html[data-srt-brand] .data-dashboard-theme.modal .btnM[themeColor="primary"],
 html[data-srt-brand] .data-dashboard-theme.modal button.btnM:not(.btnTxt),
+html[data-srt-brand] .data-dashboard-theme.modal .btnType01,
 html[data-srt-brand] .modal.data-dashboard-theme .k-button-solid-primary,
 html[data-srt-brand] .modal.data-dashboard-theme .btnM[themeColor="primary"],
 html[data-srt-brand] .modal.data-dashboard-theme button.btnM:not(.btnTxt),
-html[data-srt-brand] .modal .popBtnS button.k-button-solid-primary,
-html[data-srt-brand] .modal .popBtnS button.btnM:not(.btnTxt),
-html[data-srt-brand] .modal .popBtn button.k-button-solid-primary,
-html[data-srt-brand] .modal .popBtn button.btnM:not(.btnTxt),
-html[data-srt-brand] .cmn_popup .k-button-solid-primary,
-html[data-srt-brand] .cmn_popup button.btnM:not(.btnTxt),
-html[data-srt-brand] .modal .btnType01 {
+html[data-srt-brand] .modal.data-dashboard-theme .btnType01 {
     background: var(--srt-primary-500) !important;
     background-color: var(--srt-primary-500) !important;
     border: 1px solid var(--srt-primary-500) !important;
@@ -528,16 +521,11 @@ html[data-srt-brand] .modal .btnType01 {
 html[data-srt-brand] .data-dashboard-theme.modal .k-button-solid-primary:hover,
 html[data-srt-brand] .data-dashboard-theme.modal .btnM[themeColor="primary"]:hover,
 html[data-srt-brand] .data-dashboard-theme.modal button.btnM:not(.btnTxt):hover,
+html[data-srt-brand] .data-dashboard-theme.modal .btnType01:hover,
 html[data-srt-brand] .modal.data-dashboard-theme .k-button-solid-primary:hover,
 html[data-srt-brand] .modal.data-dashboard-theme .btnM[themeColor="primary"]:hover,
 html[data-srt-brand] .modal.data-dashboard-theme button.btnM:not(.btnTxt):hover,
-html[data-srt-brand] .modal .popBtnS button.k-button-solid-primary:hover,
-html[data-srt-brand] .modal .popBtnS button.btnM:not(.btnTxt):hover,
-html[data-srt-brand] .modal .popBtn button.k-button-solid-primary:hover,
-html[data-srt-brand] .modal .popBtn button.btnM:not(.btnTxt):hover,
-html[data-srt-brand] .cmn_popup .k-button-solid-primary:hover,
-html[data-srt-brand] .cmn_popup button.btnM:not(.btnTxt):hover,
-html[data-srt-brand] .modal .btnType01:hover {
+html[data-srt-brand] .modal.data-dashboard-theme .btnType01:hover {
     background: var(--srt-primary-600) !important;
     background-color: var(--srt-primary-600) !important;
     border-color: var(--srt-primary-600) !important;
@@ -546,10 +534,7 @@ html[data-srt-brand] .modal .btnType01:hover {
 
 /* 팝업 취소/닫기 등 보조 Outline 버튼 (.btnTxt.type01) */
 html[data-srt-brand] .data-dashboard-theme.modal .btnTxt.type01,
-html[data-srt-brand] .modal.data-dashboard-theme .btnTxt.type01,
-html[data-srt-brand] .modal .popBtnS .btnTxt.type01,
-html[data-srt-brand] .modal .popBtn .btnTxt.type01,
-html[data-srt-brand] .modal .btnTxt.type01 {
+html[data-srt-brand] .modal.data-dashboard-theme .btnTxt.type01 {
     background: #ffffff !important;
     background-color: #ffffff !important;
     color: var(--srt-primary-600) !important;
@@ -563,10 +548,7 @@ html[data-srt-brand] .modal .btnTxt.type01 {
 }
 
 html[data-srt-brand] .data-dashboard-theme.modal .btnTxt.type01:hover,
-html[data-srt-brand] .modal.data-dashboard-theme .btnTxt.type01:hover,
-html[data-srt-brand] .modal .popBtnS .btnTxt.type01:hover,
-html[data-srt-brand] .modal .popBtn .btnTxt.type01:hover,
-html[data-srt-brand] .modal .btnTxt.type01:hover {
+html[data-srt-brand] .modal.data-dashboard-theme .btnTxt.type01:hover {
     background: var(--srt-primary-50) !important;
     background-color: var(--srt-primary-50) !important;
     color: var(--srt-primary-700) !important;

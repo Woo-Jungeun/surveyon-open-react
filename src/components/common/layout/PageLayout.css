@@ -35,6 +35,7 @@
 
 [data-theme="aiOpen"],
 [data-theme="aiOpenAnalysis"],
+[data-theme="ai-open-analysis"],
 [data-theme="ai-analysis"] {
     --ds-primary: #ff6b35;
     --ds-primary-hover: #ea580c;
@@ -197,6 +198,7 @@
 
 [data-theme="aiOpen"] .page-header-title::before,
 [data-theme="aiOpenAnalysis"] .page-header-title::before,
+[data-theme="ai-open-analysis"] .page-header-title::before,
 [data-theme="ai-analysis"] .page-header-title::before {
     background: #ff6b35 !important;
 }

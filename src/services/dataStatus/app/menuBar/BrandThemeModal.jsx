@@ -517,8 +517,10 @@ function extractColorsFromImageElement(imgElement, maxColors = 6) {
 export function applyProjectBrandTheme(themeConfig) {
   if (typeof document === "undefined") return;
   const root = document.documentElement;
+  const pathname = typeof window !== "undefined" ? (window.location?.pathname || "") : "";
+  const isSrtRoute = pathname.startsWith("/data_status") || pathname.includes("srt");
 
-  if (!themeConfig || !themeConfig.primary || themeConfig.isDefault) {
+  if (!isSrtRoute || !themeConfig || !themeConfig.primary || themeConfig.isDefault) {
     root.removeAttribute("data-srt-brand");
     root.style.removeProperty("--srt-brand");
     root.style.removeProperty("--srt-brand-secondary");

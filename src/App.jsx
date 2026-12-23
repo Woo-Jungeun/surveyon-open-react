@@ -27,7 +27,7 @@ import SingleCrosstabViewerPage from "@/services/dataStatus/app/hsrt/aiReport/Si
 import VariableListPage from "@/services/dataManagement/app/mapManagement/VariableListPage";
 import QuestionsInfoPage from "@/services/dataStatus/app/hsrt/dpRequest/steps/QuestionsInfoPage";
 import SurveyonAssistant from "@/components/assistant";
-import { isCustomerDomain, getTargetCustomerOrigin } from "@/common/utils/customerDomain";
+import { isCustomerDomain, getTargetCustomerOrigin, isMasterAccount, isCustomerAccount, getFirstCustomerMenuPath } from "@/common/utils/customerDomain";
 
 function LegacyCsRedirect() {
   useEffect(() => {
@@ -50,9 +50,20 @@ function LegacyCsRedirect() {
 function App() {
   const [cookies] = useCookies();
   const auth = useSelector((store) => store.auth);
-  const isLoggedIn = auth?.isLogin && cookies?.TOKEN;
+  const isLoggedIn = Boolean(auth?.isLogin && cookies?.TOKEN);
+  const isCustomer = Boolean(isLoggedIn && isCustomerAccount(auth));
+  const customerFallbackPath = getFirstCustomerMenuPath();
+  const canManageBoard =
+    isLoggedIn &&
+    !isCustomer &&
+    ((auth?.user?.userGroup || "").includes("AI솔루션") || isMasterAccount(auth));
   const onCustomerDomain = isCustomerDomain();
   const unauthFallbackPath = onCustomerDomain ? "/" : "/login";
+  const guardEmployeeElement = (element) => {
+    if (!isLoggedIn) return <Navigate to={unauthFallbackPath} replace />;
+    if (isCustomer) return <Navigate to={customerFallbackPath} replace />;
+    return element;
+  };
 
   // 브라우저를 닫았다 열어서 sessionStorage가 비어있는 경우 (Redux/Token은 유지됨), 
   // H-SRT 고객이라면 localStorage에 저장해둔 백업 상태를 복원합니다.
@@ -113,26 +124,38 @@ function App() {
           <Route path="/cs" element={<LegacyCsRedirect />} />
           <Route path="/board/notice" element={<BoardList type="notice" />} />
           <Route path="/board/patchnotes" element={<BoardList type="patchnotes" />} />
-          <Route path="/board/:type/write" element={<BoardWrite />} />
-          <Route path="/board/:type/write/:id" element={<BoardWrite />} />
+          <Route
+            path="/board/:type/write"
+            element={canManageBoard ? <BoardWrite /> : <Navigate to={isLoggedIn ? "/board/notice" : unauthFallbackPath} replace />}
+          />
+          <Route
+            path="/board/:type/write/:id"
+            element={canManageBoard ? <BoardWrite /> : <Navigate to={isLoggedIn ? "/board/notice" : unauthFallbackPath} replace />}
+          />
           <Route path="/board/:type/:id" element={<BoardDetail />} />
 
           {/* Inquiry Routes */}
           <Route path="/inquiry" element={<InquiryList />} />
-          <Route path="/inquiry/write" element={<InquiryWrite />} />
-          <Route path="/inquiry/write/:id" element={<InquiryWrite />} />
+          <Route
+            path="/inquiry/write"
+            element={guardEmployeeElement(<InquiryWrite />)}
+          />
+          <Route
+            path="/inquiry/write/:id"
+            element={guardEmployeeElement(<InquiryWrite />)}
+          />
           <Route path="/inquiry/view/:id" element={<InquiryDetail />} />
 
           {/* -----------------------------------
-              2. 로그인된 경우만 접근 가능한 내부 페이지
+              2. 로그인된 경우만 접근 가능한 내부 페이지 (H-SRT고객 99999999% 사내 메뉴 격리)
           ------------------------------------ */}
           {isLoggedIn ? (
             <>
-              <Route path="/project/*" element={<AiOpenAnalysisRoutes />} />
-              <Route path="/ai_open_analysis/*" element={<AiOpenAnalysisRoutes />} />
+              <Route path="/project/*" element={guardEmployeeElement(<AiOpenAnalysisRoutes />)} />
+              <Route path="/ai_open_analysis/*" element={guardEmployeeElement(<AiOpenAnalysisRoutes />)} />
               <Route path="/data_status/*" element={<DataStatusRoutes />} />
-              <Route path="/data_management/*" element={<DataManagementRoutes />} />
-              <Route path="/field_management/*" element={<FieldManagementRoutes />} />
+              <Route path="/data_management/*" element={guardEmployeeElement(<DataManagementRoutes />)} />
+              <Route path="/field_management/*" element={guardEmployeeElement(<FieldManagementRoutes />)} />
             </>
           ) : (
             // 로그인 안 되어 있는데 내부 메뉴 접근 시 → 고객 도메인은 "/", 일반 도메인은 "/login" 으로 이동
@@ -151,13 +174,16 @@ function App() {
             3. 독립적인 페이지 (Global CSS 미적용)
         ---------------------------- */}
         <Route path="/manual" element={<ManualPage />} />
-        <Route path="/manual/editor" element={<ManualEditor />} />
+        <Route
+          path="/manual/editor"
+          element={canManageBoard ? <ManualEditor /> : <Navigate to={isLoggedIn ? "/manual" : unauthFallbackPath} replace />}
+        />
         <Route path="/excel_guide" element={<ExcelGuidePage />} />
-        <Route path="/dp_request_preview" element={<DpRequestPreviewPopup />} />
-        <Route path="/crosstab-single-view" element={<SingleCrosstabViewerPage />} />
-        <Route path="/variable_list" element={isLoggedIn ? <VariableListPage /> : <Navigate to={unauthFallbackPath} replace />} />
-        <Route path="/questions_info" element={<QuestionsInfoPage />} />
-        <Route path="/questions-info" element={<QuestionsInfoPage />} />
+        <Route path="/dp_request_preview" element={isLoggedIn ? <DpRequestPreviewPopup /> : <Navigate to={unauthFallbackPath} replace />} />
+        <Route path="/crosstab-single-view" element={isLoggedIn ? <SingleCrosstabViewerPage /> : <Navigate to={unauthFallbackPath} replace />} />
+        <Route path="/variable_list" element={guardEmployeeElement(<VariableListPage />)} />
+        <Route path="/questions_info" element={isLoggedIn ? <QuestionsInfoPage /> : <Navigate to={unauthFallbackPath} replace />} />
+        <Route path="/questions-info" element={isLoggedIn ? <QuestionsInfoPage /> : <Navigate to={unauthFallbackPath} replace />} />
 
         {/* 404 처리 (모든 라우트의 최하단에 위치해야 상위 팝업/독립 페이지 라우트가 낚이지 않음) */}
         <Route path="*" element={<MainLayout><PageNotFound /></MainLayout>} />

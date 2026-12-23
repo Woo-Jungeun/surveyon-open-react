@@ -4742,14 +4742,18 @@ footer {
 
 /* --- Purple Theme (Login, Main) #7c3aed --- */
 .purple-theme.modal .k-button-solid-primary,
-.purple-theme.modal .btnM[themeColor="primary"] {
+.purple-theme.modal .btnM[themeColor="primary"],
+.purple-theme.modal .btnType01 {
+    background: #7c3aed !important;
     background-color: #7c3aed !important;
     border-color: #7c3aed !important;
     color: #fff !important;
 }
 
 .purple-theme.modal .k-button-solid-primary:hover,
-.purple-theme.modal .btnM[themeColor="primary"]:hover {
+.purple-theme.modal .btnM[themeColor="primary"]:hover,
+.purple-theme.modal .btnType01:hover {
+    background: #6366f1 !important;
     background-color: #6366f1 !important;
     border-color: #6366f1 !important;
 }

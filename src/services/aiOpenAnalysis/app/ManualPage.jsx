@@ -1,4 +1,8 @@
 import React, { useState, useEffect, useRef } from 'react';
+import { useSelector } from 'react-redux';
+import { useCookies } from 'react-cookie';
+import { sanitizeRichHtml } from '@/common/utils/sanitizeHtml';
+import { isMasterAccount, isCustomerAccount } from '@/common/utils/customerDomain';
 import { useSearchParams } from 'react-router-dom';
 import { manualData } from './ManualData';
 import manualCss from '@/assets/css/manual.css?inline';
@@ -6,6 +10,12 @@ import manualCss from '@/assets/css/manual.css?inline';
 const ManualPage = () => {
     const [searchParams, setSearchParams] = useSearchParams();
     const isPreview = searchParams.get('preview') === 'true';
+    const [cookies] = useCookies();
+    const auth = useSelector((store) => store.auth);
+    const canEditManual =
+        Boolean(auth?.isLogin && cookies?.TOKEN) &&
+        !isCustomerAccount(auth) &&
+        ((auth?.user?.userGroup || '').includes('AI솔루션') || isMasterAccount(auth));
 
     // Preview Logic
     const [displayData, setDisplayData] = useState(manualData);
@@ -77,7 +87,7 @@ const ManualPage = () => {
                 const detailContainer = document.createElement('div');
                 detailContainer.id = detailId;
                 detailContainer.className = 'detail-container';
-                detailContainer.innerHTML = `<div class="detail-view">${detailContent}</div>`;
+                detailContainer.innerHTML = `<div class="detail-view">${sanitizeRichHtml(detailContent)}</div>`;
 
                 // 버튼 위치 찾기 및 그 뒤에 추가
                 const triggerBtn = contentArea.querySelector(`.btn-detail[data-detail="${detailId}"]`);
@@ -171,13 +181,13 @@ const ManualPage = () => {
                                 className={`menu-btn ${item.id === currentId ? 'active' : ''}`}
                                 onClick={() => handleMenuClick(item.id)}
                             >
-                                <span dangerouslySetInnerHTML={{ __html: item.icon }} style={{ display: 'flex', alignItems: 'center' }} />
+                                <span dangerouslySetInnerHTML={{ __html: sanitizeRichHtml(item.icon) }} style={{ display: 'flex', alignItems: 'center' }} />
                                 <span>{item.title}</span>
                             </button>
                         </li>
                     ))}
                 </ul>
-                {!isPreview && (
+                {!isPreview && canEditManual && (
                     <div style={{ padding: '20px', borderTop: '1px solid #eee' }}>
                         <button
                             onClick={() => window.open(`/manual/editor?id=${currentId}`, '_blank', 'width=1200,height=800,scrollbars=yes,resizable=yes')}
@@ -210,7 +220,7 @@ const ManualPage = () => {
                         id="content-area"
                         ref={contentAreaRef}
                         style={{ opacity: contentOpacity, transition: 'opacity 0.2s ease-in-out' }}
-                        dangerouslySetInnerHTML={{ __html: currentItem ? currentItem.content : '' }}
+                        dangerouslySetInnerHTML={{ __html: sanitizeRichHtml(currentItem ? currentItem.content : '') }}
                     />
                 </div>
             </main>

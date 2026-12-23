@@ -139,8 +139,8 @@
 
 .bl-search-input:focus {
     outline: none;
-    border-color: var(--primary-color, #7C9CBF);
-    box-shadow: 0 0 0 3px rgba(124, 156, 191, 0.1);
+    border-color: var(--primary-color, #7C9CBF) !important;
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--primary-color, #7C9CBF) 18%, transparent) !important;
 }
 
 .bl-search-btn {
@@ -517,8 +517,8 @@
 
 .bw-input:focus {
     background-color: white;
-    border-color: var(--primary-border, #7C9CBF);
-    box-shadow: 0 0 0 4px color-mix(in srgb, var(--primary-color), transparent 90%);
+    border-color: var(--primary-border, #7C9CBF) !important;
+    box-shadow: 0 0 0 4px color-mix(in srgb, var(--primary-color, #7C9CBF), transparent 88%) !important;
 }
 
 .bw-textarea {
@@ -537,8 +537,8 @@
 
 .bw-textarea:focus {
     background-color: white;
-    border-color: var(--primary-border, #7C9CBF);
-    box-shadow: 0 0 0 4px color-mix(in srgb, var(--primary-color), transparent 90%);
+    border-color: var(--primary-border, #7C9CBF) !important;
+    box-shadow: 0 0 0 4px color-mix(in srgb, var(--primary-color, #7C9CBF), transparent 88%) !important;
 }
 
 .bw-file-upload {

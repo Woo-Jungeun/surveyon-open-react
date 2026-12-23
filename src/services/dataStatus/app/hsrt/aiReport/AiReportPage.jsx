@@ -498,6 +498,35 @@ const AiReportPage = () => {
                 : {}),
         };
 
+        const closePreOpenedWin = (win) => {
+            if (win && !win.closed) {
+                try {
+                    win.close();
+                } catch (_) {
+                    // ignore
+                }
+            }
+        };
+
+        // 비동기 API 대기(5초 초과) 후 window.open 호출 시 브라우저 자동 팝업 차단에 걸리는 문제를 방지하기 위해 클릭 즉시 팝업 선오픈
+        let preOpenedWin = null;
+        if (apiFormat === 'pdf') {
+            preOpenedWin = window.open('', '_blank', 'width=1200,height=900,scrollbars=yes');
+            if (!preOpenedWin) {
+                modal.showAlert('알림', '팝업 차단이 설정되어 있습니다. 브라우저 팝업 허용 후 다시 시도해 주세요.');
+                return;
+            }
+            preOpenedWin.document.open();
+            preOpenedWin.document.write(
+                '<!DOCTYPE html><html lang="ko"><head><meta charset="UTF-8"><title>AI 요약보고서 미리보기 준비 중...</title>' +
+                '<style>body{margin:0;height:100vh;display:flex;flex-direction:column;align-items:center;justify-content:center;font-family:"Spoqa Han Sans Neo",-apple-system,BlinkMacSystemFont,sans-serif;background:#f8fafc;color:#334155;gap:14px;}' +
+                '.sp{width:36px;height:36px;border:3.5px solid #e2e8f0;border-top-color:#6366f1;border-radius:50%;animation:spin .8s linear infinite;}' +
+                '@keyframes spin{to{transform:rotate(360deg)}}</style></head>' +
+                '<body><div class="sp"></div><div style="font-size:15px;font-weight:600;">AI 요약보고서 PDF 미리보기를 불러오는 중입니다...</div></body></html>'
+            );
+            preOpenedWin.document.close();
+        }
+
         try {
             const res = await exportL3File.mutateAsync(payload);
             const payloadRes = res?.resultjson || res || {};
@@ -517,14 +546,22 @@ const AiReportPage = () => {
 
                 if (isHtml) {
                     // 고해상도 A4 벡터 PDF 미리보기 팝업 창 열기 (활성 통합 테마 컬러 자동 반영)
+                    const isSafeCssColor = (val) =>
+                        typeof val === 'string' &&
+                        /^(#[0-9a-fA-F]{3,8}|rgba?\(\s*[0-9.%\s,/]+\)|hsla?\(\s*[0-9.%\s,/]+\)|[a-zA-Z]{3,20})$/.test(val.trim());
+                    const safePrimary = isSafeCssColor(activeBrandPrimary) ? activeBrandPrimary.trim() : '';
+                    const safeSecondary = isSafeCssColor(activeBrandSecondary) ? activeBrandSecondary.trim() : safePrimary;
+
                     let themedHtml = decodedText;
-                    if (activeBrandPrimary) {
-                        const reportThemeCss = `<style id="srt-unified-report-theme">:root { --srt-brand: ${activeBrandPrimary}; --srt-primary: ${activeBrandPrimary}; --srt-secondary: ${activeBrandSecondary || activeBrandPrimary}; --primary: ${activeBrandPrimary}; }</style>`;
+                    if (safePrimary) {
+                        const reportThemeCss = `<style id="srt-unified-report-theme">:root { --srt-brand: ${safePrimary}; --srt-primary: ${safePrimary}; --srt-secondary: ${safeSecondary || safePrimary}; --primary: ${safePrimary}; }</style>`;
                         themedHtml = themedHtml.includes('</head>')
                             ? themedHtml.replace('</head>', `${reportThemeCss}</head>`)
                             : `${reportThemeCss}${themedHtml}`;
                     }
-                    const printWin = window.open('', '_blank', 'width=1200,height=900,scrollbars=yes');
+                    const printWin = (preOpenedWin && !preOpenedWin.closed)
+                        ? preOpenedWin
+                        : window.open('', '_blank', 'width=1200,height=900,scrollbars=yes');
                     if (!printWin) {
                         modal.showAlert('알림', '팝업 차단이 설정되어 있습니다. 브라우저 팝업 허용 후 다시 시도해 주세요.');
                         return;
@@ -532,9 +569,16 @@ const AiReportPage = () => {
                     printWin.document.open();
                     printWin.document.write(themedHtml);
                     printWin.document.close();
+                    try {
+                        printWin.opener = null;
+                    } catch (_) {
+                        // ignore cross-window assignment restrictions
+                    }
                     printWin.focus();
                     return;
                 }
+
+                closePreOpenedWin(preOpenedWin);
 
                 // Determine content type and requested extension for binary files
                 const requestedExt = (apiFormat === 'xlsx') ? 'xlsx' : 'pdf';
@@ -561,9 +605,11 @@ const AiReportPage = () => {
                 document.body.removeChild(link);
                 URL.revokeObjectURL(url);
             } else {
+                closePreOpenedWin(preOpenedWin);
                 modal.showAlert('오류', res?.message || '파일 생성에 실패했습니다.');
             }
         } catch (error) {
+            closePreOpenedWin(preOpenedWin);
             console.error('L3 File Export Error:', error);
             modal.showAlert('오류', '파일 다운로드 중 문제가 발생했습니다.');
         }
@@ -924,10 +970,10 @@ const AiReportPage = () => {
             let prog = 0;
             const progressInterval = setInterval(() => {
                 prog = prog < 30 ? Math.min(prog + 2.5, 30)
-                     : prog < 50 ? Math.min(prog + 1.2, 50)
-                     : prog < 75 ? Math.min(prog + 0.8, 75)
-                     : prog < 90 ? Math.min(prog + 0.4, 90)
-                     : Math.min(prog + 0.1, 98.5);
+                    : prog < 50 ? Math.min(prog + 1.2, 50)
+                        : prog < 75 ? Math.min(prog + 0.8, 75)
+                            : prog < 90 ? Math.min(prog + 0.4, 90)
+                                : Math.min(prog + 0.1, 98.5);
 
                 setPipelineStatus(prev => ({
                     ...prev,
@@ -984,10 +1030,10 @@ const AiReportPage = () => {
             let prog = 0;
             const progressInterval = setInterval(() => {
                 prog = prog < 50 ? Math.min(prog + 10, 50)
-                     : prog < 75 ? Math.min(prog + 2, 75)
-                     : prog < 90 ? Math.min(prog + 1, 90)
-                     : prog < 96 ? Math.min(prog + 0.4, 96)
-                     : Math.min(prog + 0.1, 98.5);
+                    : prog < 75 ? Math.min(prog + 2, 75)
+                        : prog < 90 ? Math.min(prog + 1, 90)
+                            : prog < 96 ? Math.min(prog + 0.4, 96)
+                                : Math.min(prog + 0.1, 98.5);
 
                 setPipelineStatus(prev => ({
                     ...prev,

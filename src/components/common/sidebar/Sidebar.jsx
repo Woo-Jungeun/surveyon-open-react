@@ -250,11 +250,14 @@ const Sidebar = ({
                         try {
                             const res = await logoutMutation.mutateAsync({ user: auth?.user?.userId, gb: "out" });
                             if (String(res?.success) === '777') {
-                                const isCustomer = sessionStorage.getItem("groupcode") === "999999991";
+                                const isCustomer = (sessionStorage.getItem("groupcode") || "").startsWith("99999999");
                                 await persistor.purge();
                                 removeCookie("TOKEN", { path: "/" });
+                                removeCookie("X-Auth-Token", { path: "/" });
                                 sessionStorage.clear();
                                 localStorage.removeItem("hsrtCustomerState");
+                                localStorage.removeItem("dp_preview_payload");
+                                localStorage.removeItem("manual_preview_data");
                                 navigate(getLoginRedirectPath(isCustomer));
                             } else {
                                 modal.showAlert("알림", "로그아웃 실패");

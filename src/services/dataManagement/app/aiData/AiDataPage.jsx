@@ -2043,7 +2043,16 @@ const AiDataPage = () => {
                                                     <button
                                                         onClick={() => {
                                                             if (selectedRespondent.lastUrl) {
-                                                                window.open(selectedRespondent.lastUrl, '_blank');
+                                                                try {
+                                                                    const parsedUrl = new URL(selectedRespondent.lastUrl, window.location.origin);
+                                                                    if (parsedUrl.protocol === 'http:' || parsedUrl.protocol === 'https:') {
+                                                                        window.open(parsedUrl.href, '_blank', 'noopener,noreferrer');
+                                                                    } else {
+                                                                        modal.showErrorAlert("알림", "유효하지 않은 URL 형식입니다.");
+                                                                    }
+                                                                } catch {
+                                                                    modal.showErrorAlert("알림", "유효하지 않은 URL 형식입니다.");
+                                                                }
                                                             } else {
                                                                 modal.showAlert("알림", "실패 화면 스냅샷 URL이 없습니다.");
                                                             }
@@ -2189,7 +2198,16 @@ const AiDataPage = () => {
                                                     <button
                                                         onClick={() => {
                                                             if (selectedRespondent.lastUrl) {
-                                                                window.open(selectedRespondent.lastUrl, '_blank');
+                                                                try {
+                                                                    const parsedUrl = new URL(selectedRespondent.lastUrl, window.location.origin);
+                                                                    if (parsedUrl.protocol === 'http:' || parsedUrl.protocol === 'https:') {
+                                                                        window.open(parsedUrl.href, '_blank', 'noopener,noreferrer');
+                                                                    } else {
+                                                                        modal.showErrorAlert("알림", "유효하지 않은 URL 형식입니다.");
+                                                                    }
+                                                                } catch {
+                                                                    modal.showErrorAlert("알림", "유효하지 않은 URL 형식입니다.");
+                                                                }
                                                             } else {
                                                                 modal.showAlert("알림", "설문 화면 URL이 없습니다.");
                                                             }

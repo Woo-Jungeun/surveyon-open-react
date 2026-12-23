@@ -4,39 +4,28 @@
    CSS Theme System - 5 Sub-Projects
    ======================================== */
 
-/* Default Theme Variables (AI오픈분석 - Orange) */
-:root {
-    /* Primary Colors - More sophisticated Orange */
-    --primary-color: #F97316;
-    /* Tailwind Orange 500 */
-    --primary-hover: #EA580C;
-    /* Tailwind Orange 600 */
-    --primary-focus: #C2410C;
-    /* Tailwind Orange 700 */
-    --primary-dark: #9A3412;
-    /* Tailwind Orange 800 */
+/* Default Theme Variables (공통 퍼플 기본값 - AI오픈분석 외 화면에서 오렌지 누수 방지) */
+:root,
+[data-theme="purple"] {
+    --primary-color: #7c3aed;
+    --primary-hover: #6d28d9;
+    --primary-focus: #5b21b6;
+    --primary-dark: #4c1d95;
 
-    /* Background Colors */
-    --primary-bg-light: rgba(249, 115, 22, 0.08);
-    --primary-bg-medium: rgba(249, 115, 22, 0.15);
-    --primary-bg-hover: #FFF7ED;
-    /* Orange 50 */
-    --primary-bg-selected: #FFEDD5;
-    /* Orange 100 */
+    --primary-bg-light: rgba(124, 58, 237, 0.08);
+    --primary-bg-medium: rgba(124, 58, 237, 0.15);
+    --primary-bg-hover: #f5f3ff;
+    --primary-bg-selected: #ede9fe;
 
-    /* Border Colors */
-    --primary-border: #F97316;
-    --primary-border-light: #FDBA74;
-    /* Orange 300 */
-    --primary-border-hover: #EA580C;
-    --primary-border-focus: #C2410C;
+    --primary-border: #7c3aed;
+    --primary-border-light: #c4b5fd;
+    --primary-border-hover: #6d28d9;
+    --primary-border-focus: #5b21b6;
 
-    /* Text Colors */
-    --primary-text: #F97316;
-    --primary-text-dark: #9A3412;
+    --primary-text: #7c3aed;
+    --primary-text-dark: #4c1d95;
 
-    /* Header Gradient */
-    --header-bg-gradient: linear-gradient(to right, #FFF7ED, #FFEDD5);
+    --header-bg-gradient: linear-gradient(to right, #f5f3ff, #ede9fe);
 }
 
 /* Theme: 설문관리 (Rose Burgundy) */

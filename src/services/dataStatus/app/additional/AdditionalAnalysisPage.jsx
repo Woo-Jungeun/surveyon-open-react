@@ -12,6 +12,7 @@ import SideBar from '../../components/SideBar';
 import CreateTablePopup from './CreateTablePopup';
 import './AdditionalAnalysisPage.css';
 import { AdditionalAnalysisPageApi } from './AdditionalAnalysisPageApi';
+import { sanitizeCssText } from '@/common/utils/sanitizeHtml';
 import { DpRequestPageApi } from '../hsrt/dpRequest/DpRequestPageApi';
 import GlobalFilterBadge from '../common/GlobalFilterBadge';
 import { omitSpssName, getSpss } from '../common/spssName';
@@ -2675,7 +2676,7 @@ const AdditionalAnalysisPage = () => {
 
     return (
         <div className="cross-tab-page" data-theme="data-dashboard">
-            {styleCss && <style dangerouslySetInnerHTML={{ __html: styleCss }} />}
+            {styleCss && <style dangerouslySetInnerHTML={{ __html: sanitizeCssText(styleCss) }} />}
             <DataHeader title="추가분석">
                 <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
                     {/* 표시 설정 Button and Popover Popup */}

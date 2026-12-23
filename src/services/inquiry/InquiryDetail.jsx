@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useContext } from 'react';
+import { sanitizeRichHtml } from '@/common/utils/sanitizeHtml';
 import { useParams, useNavigate } from 'react-router-dom';
 import { ArrowLeft, User, Calendar, MessageCircle, Lock, MessageCirclePlus, List } from 'lucide-react';
 import './Inquiry.css';
@@ -113,7 +114,7 @@ const InquiryDetail = () => {
                     </div>
                     <div className="id-body">
                         <div className="id-label">Q.</div>
-                        <div className="id-text" dangerouslySetInnerHTML={{ __html: inquiryData.question }} />
+                        <div className="id-text" dangerouslySetInnerHTML={{ __html: sanitizeRichHtml(inquiryData.question) }} />
                     </div>
 
                     {/* 첨부파일 영역 */}
@@ -230,7 +231,7 @@ const InquiryDetail = () => {
                                 </div>
                                 <div className="id-body">
                                     <div className="id-label answer-label">A.</div>
-                                    <div className="id-text" dangerouslySetInnerHTML={{ __html: inquiryData.answer.content }} />
+                                    <div className="id-text" dangerouslySetInnerHTML={{ __html: sanitizeRichHtml(inquiryData.answer.content) }} />
                                 </div>
                             </>
                         ) : (

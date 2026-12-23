@@ -1129,7 +1129,7 @@ body [data-theme] .ps-modal-container .k-button-solid-primary:hover,
 }
 
 ::-webkit-scrollbar-thumb:hover {
-    background: var(--primary-color);
+    background: #94a3b8;
 }
 
 
